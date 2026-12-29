@@ -49,6 +49,10 @@
       driveInSeconds: 1.0,
       driveOutSeconds: 1.0,
     },
+    food: {
+      bonus: 15,
+      chefSpeed: 88,
+    },
   };
 
   const WEATHER = {
@@ -309,6 +313,8 @@
     embers: [],
     departingCars: [],
     nextCarId: 1,
+    chefs: [],
+    foodQueue: [],
     hoveredTile: null,
     pendingAction: null,
     mouseX: 0,
@@ -360,6 +366,7 @@
     buildingMeshes: [],
     guestMeshes: new Map(),
     staffMeshes: new Map(),
+    chefMeshes: new Map(),
     carMeshes: new Map(),
     emberMeshes: [],
     floatingEls: new Map(),
@@ -1494,6 +1501,8 @@
     state.floatingTexts = [];
     state.embers = [];
     state.departingCars = [];
+    state.chefs = [];
+    state.foodQueue = [];
     rebuildCabinPaths();
     syncGuestsToBoard();
     syncStaffToBoard();
@@ -1527,6 +1536,8 @@
     state.floatingTexts = [];
     state.embers = [];
     state.departingCars = [];
+    state.chefs = [];
+    state.foodQueue = [];
     state.guestSpawnTimer = 2.2;
     state.nextGuestId = 1;
     state.nextStaffId = 1;
@@ -2294,6 +2305,13 @@
           cell.stayProgress = 0;
           cell.roomServiceDelivered = false;
           cell.assignedServiceStaffId = null;
+          cell.foodServed = false;
+          if (countBuildingsByType("kitchen") > 0) {
+            cell.foodPending = true;
+            enqueueFoodOrder(g.cabin.r, g.cabin.c);
+          } else {
+            cell.foodPending = false;
+          }
 
           const checkInMsg =
             receptionCount > 0 || receptionBuildingCount > 0 ? "Check-in Cepat!" : "Check-in";
@@ -2332,6 +2350,8 @@
           cell.reservedBy = null;
           cell.assignedServiceStaffId = null;
           cell.roomServiceDelivered = false;
+          cell.foodPending = false;
+          cell.foodServed = false;
           cell.stayProgress = 0;
           cell.useCount = (cell.useCount || 0) + 1;
 
@@ -2776,6 +2796,182 @@
     }
   }
 
+  function enqueueFoodOrder(r, c) {
+    if (state.foodQueue.some((item) => item.r === r && item.c === c)) return;
+    state.foodQueue.push({ r, c });
+  }
+
+  function syncChefsToKitchens() {
+    const kitchenKeys = new Set();
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (cell && cell.type === "kitchen") {
+          const id = `chef_${r}_${c}`;
+          kitchenKeys.add(id);
+          if (!state.chefs.some((ch) => ch.id === id)) {
+            const kPos = tileToPixelCenter(r, c);
+            state.chefs.push({
+              id,
+              kitchenR: r,
+              kitchenC: c,
+              x: kPos.x,
+              y: kPos.y,
+              targetX: kPos.x,
+              targetY: kPos.y,
+              state: "idle", // "idle" | "delivering" | "returning"
+              targetCabin: null,
+              bobPhase: Math.random() * Math.PI * 2,
+            });
+          }
+        }
+      }
+    }
+
+    // Hapus chef dari Dapur yang dibongkar
+    for (let i = state.chefs.length - 1; i >= 0; i--) {
+      if (!kitchenKeys.has(state.chefs[i].id)) {
+        state.chefs.splice(i, 1);
+      }
+    }
+
+    // Jika tidak ada Dapur sama sekali, bersihkan ikon & antrian makanan
+    if (kitchenKeys.size === 0) {
+      state.foodQueue = [];
+      for (let r = 0; r < GRID_SIZE; r++) {
+        for (let c = 0; c < GRID_SIZE; c++) {
+          const cell = state.grid[r][c];
+          if (cell && cell.foodPending) {
+            cell.foodPending = false;
+          }
+        }
+      }
+    }
+  }
+
+  function updateChefs(dt) {
+    syncChefsToKitchens();
+    if (state.chefs.length === 0) return;
+
+    // Pastikan kabin yang sudah terisi tamu saat Dapur baru dibangun ikut mendapat ikon & antrian makanan
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (
+          cell &&
+          cell.type === "bobocabin" &&
+          cell.status === "occupied" &&
+          !cell.foodPending &&
+          !cell.foodServed
+        ) {
+          cell.foodPending = true;
+          enqueueFoodOrder(r, c);
+        }
+      }
+    }
+
+    if (state.speed <= 0) return;
+    const scaledDt = dt * state.speed;
+    const chefSpeed = ECONOMY.food.chefSpeed;
+
+    for (const chef of state.chefs) {
+      const kPos = tileToPixelCenter(chef.kitchenR, chef.kitchenC);
+
+      if (chef.state === "idle") {
+        chef.x = kPos.x;
+        chef.y = kPos.y;
+        chef.targetX = kPos.x;
+        chef.targetY = kPos.y;
+
+        // Ambil pesanan berikutnya dari antrian jika ada
+        while (state.foodQueue.length > 0) {
+          const order = state.foodQueue.shift();
+          const targetCell = state.grid[order.r] ? state.grid[order.r][order.c] : null;
+          if (
+            targetCell &&
+            targetCell.type === "bobocabin" &&
+            targetCell.status === "occupied" &&
+            targetCell.foodPending
+          ) {
+            const cPos = tileToPixelCenter(order.r, order.c);
+            chef.targetCabin = { r: order.r, c: order.c };
+            chef.targetX = cPos.x;
+            chef.targetY = cPos.y;
+            chef.state = "delivering";
+            break;
+          }
+        }
+      } else if (chef.state === "delivering") {
+        const tc = chef.targetCabin;
+        const targetCell = tc && state.grid[tc.r] ? state.grid[tc.r][tc.c] : null;
+        if (
+          !targetCell ||
+          targetCell.type !== "bobocabin" ||
+          targetCell.status !== "occupied" ||
+          !targetCell.foodPending
+        ) {
+          chef.targetCabin = null;
+          chef.state = "returning";
+          chef.targetX = kPos.x;
+          chef.targetY = kPos.y;
+          continue;
+        }
+
+        const cPos = tileToPixelCenter(tc.r, tc.c);
+        chef.targetX = cPos.x;
+        chef.targetY = cPos.y;
+        const dx = chef.targetX - chef.x;
+        const dy = chef.targetY - chef.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < 5) {
+          // Makanan sampai! Hapus ikon piring & beri bonus pendapatan kecil
+          targetCell.foodPending = false;
+          targetCell.foodServed = true;
+          const foodBonus = ECONOMY.food.bonus;
+          state.balance += foodBonus;
+          state.profit += foodBonus;
+          state.dayIncome += foodBonus;
+          state.dayProfit += foodBonus;
+          addFloatingText(
+            cPos.x,
+            cPos.y - state.board.tileSize * 0.45,
+            `Makanan +${foodBonus}`,
+            "#ffe066"
+          );
+          updateHUD();
+
+          chef.targetCabin = null;
+          chef.state = "returning";
+          chef.targetX = kPos.x;
+          chef.targetY = kPos.y;
+        } else {
+          const step = Math.min(dist, chefSpeed * scaledDt);
+          chef.x += (dx / dist) * step;
+          chef.y += (dy / dist) * step;
+          chef.bobPhase += scaledDt * 12;
+        }
+      } else if (chef.state === "returning") {
+        chef.targetX = kPos.x;
+        chef.targetY = kPos.y;
+        const dx = chef.targetX - chef.x;
+        const dy = chef.targetY - chef.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < 5) {
+          chef.x = kPos.x;
+          chef.y = kPos.y;
+          chef.state = "idle";
+        } else {
+          const step = Math.min(dist, chefSpeed * scaledDt);
+          chef.x += (dx / dist) * step;
+          chef.y += (dy / dist) * step;
+          chef.bobPhase += scaledDt * 12;
+        }
+      }
+    }
+  }
+
   // =========================================================================
   // UPDATE LOOP (LOGIKA & ANIMASI)
   // =========================================================================
@@ -2846,6 +3042,9 @@
 
       // 6. Staf housekeeping membersihkan kabin kotor
       updateStaff(dt);
+
+      // 6b. Chef dari Dapur mengantar makanan ke kabin yang ditempati tamu
+      updateChefs(dt);
     }
 
     // 7. Floating text profit / biaya
@@ -3202,6 +3401,47 @@
     brokenBadge.visible = false;
     group.add(brokenBadge);
 
+    // Ikon makanan kecil (piring putih + hidangan hangat) di atas kabin saat menunggu makanan
+    const foodBadge = new THREE.Group();
+    const plateMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.15, 0.12, 0.035, 12),
+      new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        emissive: 0xe2e8f0,
+        emissiveIntensity: 0.35,
+        roughness: 0.3,
+      })
+    );
+    foodBadge.add(plateMesh);
+
+    const dishMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.085, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.6),
+      new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: 0xd97706,
+        emissiveIntensity: 0.4,
+        roughness: 0.45,
+      })
+    );
+    dishMesh.position.y = 0.015;
+    foodBadge.add(dishMesh);
+
+    const garnishMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.03, 6, 6),
+      new THREE.MeshStandardMaterial({
+        color: 0x22c55e,
+        emissive: 0x16a34a,
+        emissiveIntensity: 0.35,
+      })
+    );
+    garnishMesh.position.set(0.02, 0.09, 0.01);
+    foodBadge.add(garnishMesh);
+
+    const foodBadgeBaseY = wallH + roofH + 0.34;
+    foodBadge.position.set(0, foodBadgeBaseY, 0);
+    foodBadge.visible = false;
+    group.add(foodBadge);
+
     // Progress bar 3D tipis di atas atap (menginap / membersihkan / memperbaiki)
     const barBg = new THREE.Mesh(
       new THREE.BoxGeometry(0.68, 0.05, 0.06),
@@ -3228,6 +3468,8 @@
       porchLight,
       dirtyBadge,
       brokenBadge,
+      foodBadge,
+      foodBadgeBaseY,
       barBg,
       barFill,
       barFillMat,
@@ -3638,6 +3880,43 @@
     group.add(hair);
 
     group.userData = { leftLeg, rightLeg, bodyMat, initializedPos: false };
+    return group;
+  }
+
+  function createChefMesh3D() {
+    const group = createPersonMesh3D("#f8fafc", true);
+
+    // Topi chef putih (toque)
+    const hatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
+    const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.09, 0.09, 8), hatMat);
+    hatBand.position.y = 0.63;
+    hatBand.castShadow = true;
+    group.add(hatBand);
+
+    const hatPuff = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), hatMat);
+    hatPuff.position.y = 0.71;
+    hatPuff.castShadow = true;
+    group.add(hatPuff);
+
+    // Nampan makanan kecil di tangan depan (tampil saat mengantar)
+    const trayGroup = new THREE.Group();
+    const tray = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.09, 0.025, 10),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.3, roughness: 0.35 })
+    );
+    trayGroup.add(tray);
+
+    const foodCloche = new THREE.Mesh(
+      new THREE.SphereGeometry(0.065, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 })
+    );
+    foodCloche.position.y = 0.01;
+    trayGroup.add(foodCloche);
+
+    trayGroup.position.set(0, 0.31, 0.2);
+    group.add(trayGroup);
+
+    group.userData.trayGroup = trayGroup;
     return group;
   }
 
@@ -4059,6 +4338,15 @@
 
           ud.dirtyBadge.visible = isDirty;
           ud.brokenBadge.visible = Boolean(cell.isBroken);
+          if (ud.foodBadge) {
+            const showFood = Boolean(isOccupied && cell.foodPending && state.chefs.length > 0);
+            ud.foodBadge.visible = showFood;
+            if (showFood) {
+              ud.foodBadge.position.y =
+                ud.foodBadgeBaseY + Math.sin(state.elapsedTime * 4.2 + r + c) * 0.045;
+              ud.foodBadge.rotation.y = state.elapsedTime * 1.4;
+            }
+          }
 
           // Progress bar 3D
           let progress = 0;
@@ -4214,6 +4502,53 @@
       if (!activeStaffIds.has(id)) {
         threeState.charactersGroup.remove(mesh);
         threeState.staffMeshes.delete(id);
+      }
+    }
+
+    // 3. Chef Dapur (mengantar makanan dari Dapur ke kabin)
+    const activeChefIds = new Set();
+    for (const chef of state.chefs) {
+      activeChefIds.add(chef.id);
+      let mesh = threeState.chefMeshes.get(chef.id);
+      if (!mesh) {
+        mesh = createChefMesh3D();
+        threeState.charactersGroup.add(mesh);
+        threeState.chefMeshes.set(chef.id, mesh);
+      }
+
+      if (chef.state === "idle") {
+        mesh.visible = false;
+        mesh.userData.initializedPos = false;
+        continue;
+      }
+
+      mesh.visible = true;
+      if (mesh.userData.trayGroup) {
+        mesh.userData.trayGroup.visible = chef.state === "delivering";
+      }
+
+      const wp = pixelToWorld(chef.x, chef.y);
+      const isMoving = canMove && (chef.state === "delivering" || chef.state === "returning");
+      const bounce = isMoving ? Math.abs(Math.sin(chef.bobPhase)) * 0.07 : 0;
+      const swing = isMoving ? Math.sin(chef.bobPhase) * 0.6 : 0;
+
+      interpolateCharacterTransform(
+        mesh,
+        wp.x,
+        wp.z,
+        bounce,
+        chef.targetX - chef.x,
+        chef.targetY - chef.y,
+        dt
+      );
+      mesh.userData.leftLeg.rotation.x = swing;
+      mesh.userData.rightLeg.rotation.x = -swing;
+    }
+
+    for (const [id, mesh] of threeState.chefMeshes.entries()) {
+      if (!activeChefIds.has(id)) {
+        threeState.charactersGroup.remove(mesh);
+        threeState.chefMeshes.delete(id);
       }
     }
   }
