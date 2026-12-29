@@ -42,6 +42,13 @@
       gardener: { hireCost: 120, dailyWage: 25, careBonus: 12 },
       technician: { hireCost: 220, dailyWage: 50 },
     },
+    parking: {
+      slots: 3,
+      parkSeconds: 2,
+      maxWaitSeconds: 10,
+      driveInSeconds: 1.0,
+      driveOutSeconds: 1.0,
+    },
   };
 
   const WEATHER = {
@@ -300,6 +307,8 @@
     cabinPathSegments: [],
     floatingTexts: [],
     embers: [],
+    departingCars: [],
+    nextCarId: 1,
     hoveredTile: null,
     pendingAction: null,
     mouseX: 0,
@@ -346,10 +355,12 @@
     pathsGroup: null,
     buildingsGroup: null,
     charactersGroup: null,
+    carsGroup: null,
     embersGroup: null,
     buildingMeshes: [],
     guestMeshes: new Map(),
     staffMeshes: new Map(),
+    carMeshes: new Map(),
     emberMeshes: [],
     floatingEls: new Map(),
     nextFloatId: 1,
@@ -760,6 +771,78 @@
     return cleanCabins[Math.floor(Math.random() * cleanCabins.length)];
   }
 
+  const CAR_PALETTE = [0xd64545, 0x3b82f6, 0xf1f5f9, 0x64748b, 0xeab308];
+
+  function getCarColorForGuest(guestId) {
+    const rand = mulberry32(((guestId || 1) * 7919 + 17) >>> 0);
+    return CAR_PALETTE[Math.floor(rand() * CAR_PALETTE.length)];
+  }
+
+  function getParkingSlotWorldPos(slotIndex) {
+    const slots = ECONOMY.parking.slots;
+    const spacing = 1.25;
+    return {
+      x: (slotIndex - (slots - 1) / 2) * spacing,
+      z: GRID_SIZE / 2 + 1.55,
+    };
+  }
+
+  function getParkingEntryWorldPos() {
+    return {
+      x: 0,
+      z: GRID_SIZE / 2 + 6.2,
+    };
+  }
+
+  function getParkingWaitWorldPos(queueIdx) {
+    const col = (queueIdx % 3) - 1;
+    const row = Math.floor(queueIdx / 3);
+    return {
+      x: col * 0.95,
+      z: GRID_SIZE / 2 + 3.55 + row * 1.15,
+    };
+  }
+
+  function worldToPixel(wx, wz) {
+    const tileSize = Math.max(1, state.board.tileSize || 48);
+    const centerX = state.board.x + state.board.size / 2;
+    const centerY = state.board.y + state.board.size / 2;
+    return {
+      x: centerX + wx * tileSize,
+      y: centerY + wz * tileSize,
+    };
+  }
+
+  function findFreeParkingSlot() {
+    const occupied = new Set();
+    for (const g of state.guests) {
+      if (
+        (g.state === "parking_in" || g.state === "parked") &&
+        typeof g.parkingSlot === "number"
+      ) {
+        occupied.add(g.parkingSlot);
+      }
+    }
+    for (let i = 0; i < ECONOMY.parking.slots; i++) {
+      if (!occupied.has(i)) return i;
+    }
+    return null;
+  }
+
+  function spawnDepartingCar(fromX, fromZ, color) {
+    const entry = getParkingEntryWorldPos();
+    state.departingCars.push({
+      id: `dep_${state.nextCarId++}`,
+      fromX,
+      fromZ,
+      toX: entry.x,
+      toZ: entry.z,
+      progress: 0,
+      duration: ECONOMY.parking.driveOutSeconds,
+      color,
+    });
+  }
+
   function spawnGuest() {
     const start = getEntrancePoint();
     const jitterX = (Math.random() - 0.5) * Math.max(14, state.board.tileSize * 0.5);
@@ -770,15 +853,27 @@
     if (available) {
       available.cell.reservedBy = id;
       const targetPos = tileToPixelCenter(available.r, available.c);
+      const freeSlot = findFreeParkingSlot();
+      const carColor = getCarColorForGuest(id);
+      const entryWorld = getParkingEntryWorldPos();
+      const entryPx = worldToPixel(entryWorld.x, entryWorld.z);
+
       state.guests.push({
         id,
-        x: start.x + jitterX,
-        y: start.y,
+        x: entryPx.x,
+        y: entryPx.y,
         targetX: targetPos.x,
         targetY: targetPos.y,
         speed: 68 + Math.random() * 24,
-        state: "to_cabin",
+        state: freeSlot !== null ? "parking_in" : "parking_wait",
         cabin: { r: available.r, c: available.c },
+        parkingSlot: freeSlot,
+        parkingProgress: 0,
+        parkTimer: ECONOMY.parking.parkSeconds,
+        parkingWaitTimer: 0,
+        carFromX: entryWorld.x,
+        carFromZ: entryWorld.z,
+        carColor,
         stayDuration: 0,
         stayTimer: 0,
         waitTimer: 0,
@@ -798,6 +893,11 @@
         speed: 65 + Math.random() * 20,
         state: "to_entrance",
         cabin: null,
+        parkingSlot: null,
+        parkingProgress: 0,
+        parkTimer: 0,
+        parkingWaitTimer: 0,
+        carColor: getCarColorForGuest(id),
         stayDuration: 0,
         stayTimer: 0,
         waitTimer: 0,
@@ -812,6 +912,14 @@
     const exit = getEntrancePoint();
     for (const g of state.guests) {
       if (g.cabin && g.cabin.r === r && g.cabin.c === c) {
+        if (
+          (g.state === "parking_in" || g.state === "parked") &&
+          typeof g.parkingSlot === "number"
+        ) {
+          const sp = getParkingSlotWorldPos(g.parkingSlot);
+          spawnDepartingCar(sp.x, sp.z, g.carColor || getCarColorForGuest(g.id));
+          g.parkingSlot = null;
+        }
         g.cabin = null;
         g.state = "leaving";
         g.targetX = exit.x;
@@ -1385,6 +1493,7 @@
 
     state.floatingTexts = [];
     state.embers = [];
+    state.departingCars = [];
     rebuildCabinPaths();
     syncGuestsToBoard();
     syncStaffToBoard();
@@ -1417,6 +1526,7 @@
     state.staff = [];
     state.floatingTexts = [];
     state.embers = [];
+    state.departingCars = [];
     state.guestSpawnTimer = 2.2;
     state.nextGuestId = 1;
     state.nextStaffId = 1;
@@ -2070,12 +2180,93 @@
         GUEST_SPAWN_MIN_SEC + Math.random() * (GUEST_SPAWN_MAX_SEC - GUEST_SPAWN_MIN_SEC);
     }
 
+    // 1b. Update animasi mobil yang keluar dari parkiran
+    for (let i = state.departingCars.length - 1; i >= 0; i--) {
+      const car = state.departingCars[i];
+      car.progress += scaledDt / Math.max(0.2, car.duration);
+      if (car.progress >= 1) {
+        state.departingCars.splice(i, 1);
+      }
+    }
+
     // 2. Update status dan pergerakan setiap tamu
     const exit = getEntrancePoint();
+    let waitQueueIdx = 0;
     for (let i = state.guests.length - 1; i >= 0; i--) {
       const g = state.guests[i];
 
-      if (g.state === "to_cabin") {
+      if (g.state === "parking_wait") {
+        const cell = g.cabin ? state.grid[g.cabin.r][g.cabin.c] : null;
+        if (!cell || cell.type !== "bobocabin" || cell.isBroken) {
+          if (cell && cell.reservedBy === g.id) cell.reservedBy = null;
+          const wp = getParkingWaitWorldPos(waitQueueIdx++);
+          spawnDepartingCar(wp.x, wp.z, g.carColor || getCarColorForGuest(g.id));
+          state.guests.splice(i, 1);
+          continue;
+        }
+
+        const freeSlot = findFreeParkingSlot();
+        if (freeSlot !== null) {
+          const waitPos = getParkingWaitWorldPos(waitQueueIdx++);
+          g.parkingSlot = freeSlot;
+          g.carFromX = waitPos.x;
+          g.carFromZ = waitPos.z;
+          g.parkingProgress = 0;
+          g.parkTimer = ECONOMY.parking.parkSeconds;
+          g.state = "parking_in";
+          continue;
+        }
+
+        g.parkingWaitTimer = (g.parkingWaitTimer || 0) + scaledDt;
+        const waitPos = getParkingWaitWorldPos(waitQueueIdx++);
+        if (g.parkingWaitTimer >= ECONOMY.parking.maxWaitSeconds) {
+          if (cell && cell.reservedBy === g.id) cell.reservedBy = null;
+          const px = worldToPixel(waitPos.x, waitPos.z);
+          addFloatingText(px.x, px.y - 12, "Parkir Penuh!", "#f5b7b1");
+          spawnDepartingCar(waitPos.x, waitPos.z, g.carColor || getCarColorForGuest(g.id));
+          state.guests.splice(i, 1);
+        }
+      } else if (g.state === "parking_in") {
+        const cell = g.cabin ? state.grid[g.cabin.r][g.cabin.c] : null;
+        if (!cell || cell.type !== "bobocabin" || cell.isBroken) {
+          if (cell && cell.reservedBy === g.id) cell.reservedBy = null;
+          const sp = getParkingSlotWorldPos(g.parkingSlot || 0);
+          spawnDepartingCar(sp.x, sp.z, g.carColor || getCarColorForGuest(g.id));
+          state.guests.splice(i, 1);
+          continue;
+        }
+
+        g.parkingProgress =
+          (g.parkingProgress || 0) + scaledDt / Math.max(0.2, ECONOMY.parking.driveInSeconds);
+        if (g.parkingProgress >= 1) {
+          g.parkingProgress = 1;
+          g.parkTimer = ECONOMY.parking.parkSeconds;
+          g.state = "parked";
+        }
+      } else if (g.state === "parked") {
+        const cell = g.cabin ? state.grid[g.cabin.r][g.cabin.c] : null;
+        if (!cell || cell.type !== "bobocabin" || cell.isBroken) {
+          if (cell && cell.reservedBy === g.id) cell.reservedBy = null;
+          const sp = getParkingSlotWorldPos(g.parkingSlot || 0);
+          spawnDepartingCar(sp.x, sp.z, g.carColor || getCarColorForGuest(g.id));
+          state.guests.splice(i, 1);
+          continue;
+        }
+
+        g.parkTimer = (g.parkTimer ?? ECONOMY.parking.parkSeconds) - scaledDt;
+        if (g.parkTimer <= 0) {
+          const sp = getParkingSlotWorldPos(g.parkingSlot || 0);
+          const slotPx = worldToPixel(sp.x, sp.z);
+          g.x = slotPx.x;
+          g.y = slotPx.y;
+          const cabinPos = tileToPixelCenter(g.cabin.r, g.cabin.c);
+          g.targetX = cabinPos.x;
+          g.targetY = cabinPos.y;
+          spawnDepartingCar(sp.x, sp.z, g.carColor || getCarColorForGuest(g.id));
+          g.parkingSlot = null;
+          g.state = "to_cabin";
+        }
+      } else if (g.state === "to_cabin") {
         // Pastikan kabin masih ada dan tidak rusak
         const cell = g.cabin ? state.grid[g.cabin.r][g.cabin.c] : null;
         if (!cell || cell.type !== "bobocabin" || cell.isBroken) {
@@ -3554,6 +3745,48 @@
     entranceMesh.receiveShadow = true;
     scene.add(entranceMesh);
 
+    // Area Parkiran Mobil di depan gerbang (luar grid, 3 slot aspal + garis putih)
+    const parkingGroup = new THREE.Group();
+    const parkingZ = GRID_SIZE / 2 + 1.55;
+    const parkingW = ECONOMY.parking.slots * 1.25 + 0.65;
+    const parkingD = 1.95;
+
+    const asphaltMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(parkingW, 0.045, parkingD),
+      new THREE.MeshStandardMaterial({ color: 0x3b4047, roughness: 0.92 })
+    );
+    asphaltMesh.position.set(0, 0.004, parkingZ);
+    asphaltMesh.receiveShadow = true;
+    parkingGroup.add(asphaltMesh);
+
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xf1f5f9 });
+    const slotSpacing = 1.25;
+    const slotCount = ECONOMY.parking.slots;
+    // Garis pembatas putih tiap slot parkir
+    for (let i = 0; i <= slotCount; i++) {
+      const lx = (i - slotCount / 2) * slotSpacing;
+      const divider = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.01, 1.38), lineMat);
+      divider.position.set(lx, 0.032, parkingZ - 0.06);
+      parkingGroup.add(divider);
+    }
+    // Garis depan batas parkir
+    const frontLine = new THREE.Mesh(
+      new THREE.BoxGeometry(slotCount * slotSpacing + 0.055, 0.01, 0.055),
+      lineMat
+    );
+    frontLine.position.set(0, 0.032, parkingZ - 0.74);
+    parkingGroup.add(frontLine);
+
+    // Tiang gerbang kayu kecil di sisi pintu masuk resort
+    const gatePostMat = new THREE.MeshStandardMaterial({ color: 0x5c3c26, roughness: 0.9 });
+    for (const gx of [-1.05, 1.05]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.42, 0.11), gatePostMat);
+      post.position.set(gx, 0.22, GRID_SIZE / 2 + 0.42);
+      post.castShadow = true;
+      parkingGroup.add(post);
+    }
+    scene.add(parkingGroup);
+
     // 2. Grid 10x10 sebagai mesh sederhana
     const tileGeo = new THREE.BoxGeometry(0.96, 0.06, 0.96);
     const dirtMats = [
@@ -3608,8 +3841,10 @@
       const tx = (rand() - 0.5) * 29;
       const tz = (rand() - 0.5) * 29;
       const insideGrid = Math.abs(tx) < GRID_SIZE / 2 + 1.0 && Math.abs(tz) < GRID_SIZE / 2 + 1.0;
-      const inEntrance = tz > GRID_SIZE / 2 + 0.5 && Math.abs(tx) < 1.5;
-      if (insideGrid || inEntrance) continue;
+      const inEntrance = tz > GRID_SIZE / 2 + 0.5 && Math.abs(tx) < 1.8;
+      const inParking =
+        tz > GRID_SIZE / 2 + 0.2 && tz < GRID_SIZE / 2 + 3.4 && Math.abs(tx) < parkingW / 2 + 1.1;
+      if (insideGrid || inEntrance || inParking) continue;
 
       let tooClose = false;
       for (const other of treeSpecs) {
@@ -3630,12 +3865,13 @@
     const pineForest = createInstancedPineForest(treeSpecs);
     scene.add(pineForest);
 
-    // 4. Grup Dinamis (Jalur Tanah, Bangunan, Karakter, Bara Api, Hover)
+    // 4. Grup Dinamis (Jalur Tanah, Bangunan, Karakter, Mobil Parkir, Bara Api, Hover)
     const pathsGroup = new THREE.Group();
     const buildingsGroup = new THREE.Group();
     const charactersGroup = new THREE.Group();
+    const carsGroup = new THREE.Group();
     const embersGroup = new THREE.Group();
-    scene.add(pathsGroup, buildingsGroup, charactersGroup, embersGroup);
+    scene.add(pathsGroup, buildingsGroup, charactersGroup, carsGroup, embersGroup);
 
     // Hover Highlight Mesh (sorotan warna halus di atas sel grid)
     const hoverGroup = new THREE.Group();
@@ -3727,6 +3963,7 @@
     threeState.pathsGroup = pathsGroup;
     threeState.buildingsGroup = buildingsGroup;
     threeState.charactersGroup = charactersGroup;
+    threeState.carsGroup = carsGroup;
     threeState.embersGroup = embersGroup;
     threeState.buildingMeshes = buildingMeshes;
   }
@@ -3896,7 +4133,12 @@
         threeState.guestMeshes.set(g.id, mesh);
       }
 
-      if (g.state === "staying") {
+      if (
+        g.state === "staying" ||
+        g.state === "parking_wait" ||
+        g.state === "parking_in" ||
+        g.state === "parked"
+      ) {
         mesh.visible = false;
         mesh.userData.initializedPos = false;
         continue;
@@ -4109,6 +4351,152 @@
     }
   }
 
+  function createCarMesh3D(colorHex) {
+    const group = new THREE.Group();
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: colorHex,
+      roughness: 0.45,
+      metalness: 0.12,
+      flatShading: true,
+    });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.2, 0.94), bodyMat);
+    body.position.y = 0.18;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    group.add(body);
+
+    const cabinMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(colorHex).lerp(new THREE.Color(0xffffff), 0.18),
+      roughness: 0.4,
+      flatShading: true,
+    });
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, 0.5), cabinMat);
+    cabin.position.set(0, 0.34, -0.04);
+    cabin.castShadow = true;
+    group.add(cabin);
+
+    // Kaca depan & belakang gelap
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x1f2d38,
+      roughness: 0.25,
+      metalness: 0.2,
+    });
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.52), glassMat);
+    glass.position.set(0, 0.34, -0.04);
+    group.add(glass);
+
+    // 4 roda kecil
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1f2328, roughness: 0.9 });
+    const wheelGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.07, 8);
+    const wheelOffsets = [
+      [-0.27, 0.09, 0.28],
+      [0.27, 0.09, 0.28],
+      [-0.27, 0.09, -0.28],
+      [0.27, 0.09, -0.28],
+    ];
+    for (const [wx, wy, wz] of wheelOffsets) {
+      const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(wx, wy, wz);
+      group.add(wheel);
+    }
+
+    // Lampu depan (+Z adalah arah depan mobil) yang menyala saat bergerak di malam hari
+    const headlightMat = new THREE.MeshStandardMaterial({
+      color: 0xfff3c4,
+      emissive: 0xffe484,
+      emissiveIntensity: 0.0,
+      roughness: 0.25,
+    });
+    for (const lx of [-0.18, 0.18]) {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.055, 0.03), headlightMat);
+      hl.position.set(lx, 0.19, 0.48);
+      group.add(hl);
+    }
+
+    const headlightGlow = new THREE.PointLight(0xffe89e, 0, 2.6);
+    headlightGlow.position.set(0, 0.22, 0.72);
+    group.add(headlightGlow);
+
+    // Lampu belakang merah kecil
+    const taillightMat = new THREE.MeshStandardMaterial({
+      color: 0xd64545,
+      emissive: 0xb91c1c,
+      emissiveIntensity: 0.25,
+    });
+    for (const lx of [-0.18, 0.18]) {
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.045, 0.03), taillightMat);
+      tl.position.set(lx, 0.19, -0.48);
+      group.add(tl);
+    }
+
+    group.userData = { headlightMat, headlightGlow };
+    return group;
+  }
+
+  function syncCars3D(dt, nightFactor) {
+    if (!threeState.carsGroup) return;
+    const activeCarIds = new Set();
+
+    const upsertCar = (id, x, z, dirX, dirZ, colorHex, isMoving) => {
+      activeCarIds.add(id);
+      let mesh = threeState.carMeshes.get(id);
+      if (!mesh) {
+        mesh = createCarMesh3D(colorHex);
+        threeState.carsGroup.add(mesh);
+        threeState.carMeshes.set(id, mesh);
+      }
+
+      mesh.position.set(x, 0.025, z);
+      if (Math.hypot(dirX, dirZ) > 0.001) {
+        mesh.rotation.y = Math.atan2(dirX, dirZ);
+      }
+
+      const lightsOn = isMoving && nightFactor > 0.22;
+      mesh.userData.headlightMat.emissiveIntensity = lightsOn ? 1.5 : 0.05;
+      mesh.userData.headlightGlow.intensity = lightsOn ? 0.85 : 0;
+    };
+
+    // 1. Mobil tamu yang sedang menunggu / meluncur masuk / terparkir
+    let waitQueueIdx = 0;
+    for (const g of state.guests) {
+      const colorHex = g.carColor || getCarColorForGuest(g.id);
+      if (g.state === "parking_wait") {
+        const wp = getParkingWaitWorldPos(waitQueueIdx++);
+        upsertCar(`guest_${g.id}`, wp.x, wp.z, 0, -1, colorHex, false);
+      } else if (g.state === "parking_in") {
+        const target = getParkingSlotWorldPos(g.parkingSlot || 0);
+        const fromX = typeof g.carFromX === "number" ? g.carFromX : 0;
+        const fromZ = typeof g.carFromZ === "number" ? g.carFromZ : getParkingEntryWorldPos().z;
+        const t = Math.max(0, Math.min(1, g.parkingProgress || 0));
+        const ease = 1 - (1 - t) * (1 - t); // ease-out halus
+        const cx = fromX + (target.x - fromX) * ease;
+        const cz = fromZ + (target.z - fromZ) * ease;
+        upsertCar(`guest_${g.id}`, cx, cz, target.x - fromX, target.z - fromZ, colorHex, true);
+      } else if (g.state === "parked") {
+        const slot = getParkingSlotWorldPos(g.parkingSlot || 0);
+        upsertCar(`guest_${g.id}`, slot.x, slot.z, 0, -1, colorHex, false);
+      }
+    }
+
+    // 2. Mobil yang sedang bergerak keluar menuju gerbang lalu menghilang
+    for (const car of state.departingCars) {
+      const t = Math.max(0, Math.min(1, car.progress || 0));
+      const ease = t * t; // ease-in halus saat melaju keluar
+      const cx = car.fromX + (car.toX - car.fromX) * ease;
+      const cz = car.fromZ + (car.toZ - car.fromZ) * ease;
+      upsertCar(car.id, cx, cz, car.toX - car.fromX, car.toZ - car.fromZ, car.color, true);
+    }
+
+    for (const [id, mesh] of threeState.carMeshes.entries()) {
+      if (!activeCarIds.has(id)) {
+        threeState.carsGroup.remove(mesh);
+        threeState.carMeshes.delete(id);
+      }
+    }
+  }
+
   function draw(dt) {
     if (!threeState.initialized) return;
 
@@ -4130,6 +4518,7 @@
     updateAtmosphere3D(nightFactor);
     syncBuildings3D(nightFactor);
     syncCharacters3D(dt);
+    syncCars3D(dt, nightFactor);
     updateHoverMesh3D();
     updateRain3D(dt);
     updateFloatingTextDOM();
