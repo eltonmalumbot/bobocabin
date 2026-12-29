@@ -21,7 +21,7 @@
       <div class="stats-grid">
         <div class="stat-item">
           <span class="stat-label">Saldo</span>
-          <span class="stat-value" id="balanceValue">1000</span>
+          <span class="stat-value" id="balanceValue">5.000</span>
         </div>
         <div class="stat-item">
           <span class="stat-label">Hari</span>
@@ -36,6 +36,10 @@
         <span id="guestValue">Tamu: 0 · Bersih: 0</span>
         <span class="divider">•</span>
         <span id="timeOfDayValue">Pagi Sejuk</span>
+      </div>
+      <div class="today-summary" id="todaySummary" aria-label="Ringkasan Harian Berjalan">
+        <span>H1: <strong class="summary-val income">+0</strong> · <strong class="summary-val expense">-0</strong></span>
+        <span class="today-profit">Profit +0</span>
       </div>
       <div class="day-progress-track" title="Progres Hari">
         <div class="day-progress-fill" id="dayProgressFill"></div>
@@ -101,23 +105,23 @@
       <div class="hire-list">
         <button class="hire-btn" data-hire-role="housekeeping" title="Membersihkan kabin kotor">
           <span class="hire-role-name"><span class="role-dot role-housekeeping"></span>Housekeeping</span>
-          <span class="hire-meta">300 · <span class="hire-wage">50/hr</span></span>
+          <span class="hire-meta">150 · <span class="hire-wage">40/hr</span></span>
         </button>
         <button class="hire-btn" data-hire-role="reception" title="Mempercepat proses check-in tamu">
           <span class="hire-role-name"><span class="role-dot role-reception"></span>Reception</span>
-          <span class="hire-meta">250 · <span class="hire-wage">40/hr</span></span>
+          <span class="hire-meta">140 · <span class="hire-wage">30/hr</span></span>
         </button>
-        <button class="hire-btn" data-hire-role="room_service" title="Mengantar layanan ke tamu yang menginap (+35)">
+        <button class="hire-btn" data-hire-role="room_service" title="Mengantar layanan ke tamu yang menginap (+25)">
           <span class="hire-role-name"><span class="role-dot role-room_service"></span>Room Service</span>
-          <span class="hire-meta">350 · <span class="hire-wage">60/hr</span></span>
+          <span class="hire-meta">180 · <span class="hire-wage">45/hr</span></span>
         </button>
-        <button class="hire-btn" data-hire-role="gardener" title="Merawat area luar & taman hutan pinus (+15)">
+        <button class="hire-btn" data-hire-role="gardener" title="Merawat area luar & taman hutan pinus (+12)">
           <span class="hire-role-name"><span class="role-dot role-gardener"></span>Gardener</span>
-          <span class="hire-meta">200 · <span class="hire-wage">35/hr</span></span>
+          <span class="hire-meta">120 · <span class="hire-wage">25/hr</span></span>
         </button>
         <button class="hire-btn" data-hire-role="technician" title="Memperbaiki kabin yang rusak">
           <span class="hire-role-name"><span class="role-dot role-technician"></span>Technician</span>
-          <span class="hire-meta">400 · <span class="hire-wage">70/hr</span></span>
+          <span class="hire-meta">220 · <span class="hire-wage">50/hr</span></span>
         </button>
       </div>
       <ul class="staff-list" id="staffList">
@@ -141,32 +145,32 @@
 
   <!-- Toolbar Bawah: Pilihan Bangunan -->
   <nav class="build-toolbar" aria-label="Menu Bangunan">
-    <button class="tool-btn active" data-tool="bobocabin" title="Kabin kayu sederhana Bobocabin Cikole">
+    <button class="tool-btn active" data-tool="bobocabin" title="Kabin kayu standar Bobocabin Cikole">
       <span class="tool-swatch swatch-bobocabin"></span>
       <span class="tool-info">
         <span class="tool-name">Bobocabin</span>
-        <span class="tool-meta">Biaya 500 · +100/tamu</span>
+        <span class="tool-meta">Biaya 250 · +45/tamu</span>
       </span>
     </button>
-    <button class="tool-btn" data-tool="campfire" title="Bonus +20/hari untuk setiap kabin di sekitarnya">
+    <button class="tool-btn" data-tool="campfire" title="Bonus +5/jam (+15/hari) untuk kabin terdekat">
       <span class="tool-swatch swatch-campfire"></span>
       <span class="tool-info">
         <span class="tool-name">Api Unggun</span>
-        <span class="tool-meta">Biaya 150 · +20/kabin</span>
+        <span class="tool-meta">Biaya 60 · +5/jam</span>
       </span>
     </button>
-    <button class="tool-btn" data-tool="bbq" title="Area BBQ & Kopi hangat (+40/hari + bonus sekitar)">
+    <button class="tool-btn" data-tool="bbq" title="Bonus +10/jam (+30/hari) untuk kabin terdekat">
       <span class="tool-swatch swatch-bbq"></span>
       <span class="tool-info">
         <span class="tool-name">Area BBQ</span>
-        <span class="tool-meta">Biaya 300 · +40 &amp; bonus</span>
+        <span class="tool-meta">Biaya 120 · +10/jam</span>
       </span>
     </button>
-    <button class="tool-btn" data-tool="path" title="Jalan dek kayu (+10/hari untuk kabin bersebelahan)">
+    <button class="tool-btn" data-tool="path" title="Jalan dek kayu (+3/jam · +9/hari untuk kabin bersebelahan)">
       <span class="tool-swatch swatch-path"></span>
       <span class="tool-info">
         <span class="tool-name">Dek Kayu</span>
-        <span class="tool-meta">Biaya 40 · +10/kabin</span>
+        <span class="tool-meta">Biaya 40 · +3/jam</span>
       </span>
     </button>
     <button class="tool-btn tool-demolish" data-tool="demolish" title="Bongkar bangunan (kembali 50% biaya)">

@@ -2,66 +2,103 @@
   "use strict";
 
   // =========================================================================
+  // KONFIGURASI EKONOMI TERPUSAT (BOBOCABIN CIKOLE)
+  // Prinsip keseimbangan (1 hari = 24 detik = 24 jam game, ~2,5 tamu/hari/kabin):
+  // - Pendapatan penuh 1 kabin: ~2,5 x 45 = ~112,5/hari
+  // - Biaya rutin 2-3 kabin + 1 housekeeping: 31% - 37% dari pendapatan penuh
+  // - Balik modal kabin (biaya 250): ~2,8 - 3,5 hari game
+  // =========================================================================
+  const ECONOMY = {
+    startingBalance: 5000,
+    dayDurationSec: 24, // 1 hari = 24 detik pada kecepatan 1x
+    effectiveBonusHoursPerDay: 3, // jam efektif bonus fasilitas/hari agar seimbang
+    manualCleanSeconds: 3,
+    winTotalProfit: 5000,
+    cabin: {
+      cost: 250,
+      incomePerHour: 10,
+      guestPayment: 45, // 10/jam x rata-rata 4,5 jam menginap
+      maintenancePerDay: 22,
+    },
+    facilities: {
+      campfire: { cost: 60, bonusPerHour: 5, maxBonusPerCabin: 30 },
+      bbq: { cost: 120, bonusPerHour: 10, maxBonusPerCabin: 60 },
+      path: { cost: 40, bonusPerHour: 3, maxBonusPerCabin: 18 },
+    },
+    plants: {
+      pine: { cost: 5, bonusPerCabin: 2, maxBonusPerCabin: 6 },
+      flower: { cost: 2, bonusPerCabin: 3, maxBonusPerCabin: 9 },
+    },
+    staff: {
+      housekeeping: { hireCost: 150, dailyWage: 40 },
+      reception: { hireCost: 140, dailyWage: 30 },
+      room_service: { hireCost: 180, dailyWage: 45, serviceBonus: 25 },
+      gardener: { hireCost: 120, dailyWage: 25, careBonus: 12 },
+      technician: { hireCost: 220, dailyWage: 50 },
+    },
+  };
+
+  // =========================================================================
   // KONFIGURASI & PALET WARNA BOBOCABIN CIKOLE
   // =========================================================================
   const GRID_SIZE = 10;
-  const INITIAL_BALANCE = 1000;
-  const DAY_DURATION_SEC = 24; // 1 hari = 24 detik pada kecepatan 1x
-  const GUEST_PAYMENT = 100;
+  const INITIAL_BALANCE = ECONOMY.startingBalance;
+  const DAY_DURATION_SEC = ECONOMY.dayDurationSec;
+  const GUEST_PAYMENT = ECONOMY.cabin.guestPayment;
   const GUEST_SPAWN_MIN_SEC = 2.5;
   const GUEST_SPAWN_MAX_SEC = 5.0;
   const GUEST_STAY_MIN_SEC = 3.5;
   const GUEST_STAY_MAX_SEC = 5.5;
-  const HOUSEKEEPING_HIRE_COST = 300;
-  const HOUSEKEEPING_DAILY_WAGE = 50;
-  const CLEANING_DURATION_SEC = 3.0;
+  const HOUSEKEEPING_HIRE_COST = ECONOMY.staff.housekeeping.hireCost;
+  const HOUSEKEEPING_DAILY_WAGE = ECONOMY.staff.housekeeping.dailyWage;
+  const CLEANING_DURATION_SEC = ECONOMY.manualCleanSeconds;
   const ROOM_SERVICE_DURATION_SEC = 2.2;
-  const ROOM_SERVICE_BONUS = 35;
+  const ROOM_SERVICE_BONUS = ECONOMY.staff.room_service.serviceBonus;
   const GARDENER_DURATION_SEC = 3.5;
-  const GARDENER_BONUS = 15;
+  const GARDENER_BONUS = ECONOMY.staff.gardener.careBonus;
   const REPAIR_DURATION_SEC = 3.5;
-  const CABIN_DAILY_MAINTENANCE = 10;
-  const WIN_TOTAL_PROFIT = 5000;
+  const CABIN_DAILY_MAINTENANCE = ECONOMY.cabin.maintenancePerDay;
+  const WIN_TOTAL_PROFIT = ECONOMY.winTotalProfit;
   const SAVE_STORAGE_KEY = "bobocabin_cikole_save_v1";
 
   const STAFF_ROLES = {
     housekeeping: {
       id: "housekeeping",
       label: "Housekeeping",
-      cost: HOUSEKEEPING_HIRE_COST,
-      wage: HOUSEKEEPING_DAILY_WAGE,
+      cost: ECONOMY.staff.housekeeping.hireCost,
+      wage: ECONOMY.staff.housekeeping.dailyWage,
       color: "#4da3ff", // Biru housekeeping
       speed: 78,
     },
     reception: {
       id: "reception",
       label: "Reception",
-      cost: 250,
-      wage: 40,
+      cost: ECONOMY.staff.reception.hireCost,
+      wage: ECONOMY.staff.reception.dailyWage,
       color: "#fb8c3c", // Oranye reception
       speed: 74,
     },
     room_service: {
       id: "room_service",
       label: "Room Service",
-      cost: 350,
-      wage: 60,
+      cost: ECONOMY.staff.room_service.hireCost,
+      wage: ECONOMY.staff.room_service.dailyWage,
       color: "#e05a6d", // Merah hangat room service
       speed: 82,
     },
     gardener: {
       id: "gardener",
       label: "Gardener",
-      cost: 200,
-      wage: 35,
+      cost: ECONOMY.staff.gardener.hireCost,
+      wage: ECONOMY.staff.gardener.dailyWage,
       color: "#40b873", // Hijau gardener
       speed: 64,
     },
     technician: {
       id: "technician",
       label: "Technician",
-      cost: 400,
-      wage: 70,
+      cost: ECONOMY.staff.technician.hireCost,
+      wage: ECONOMY.staff.technician.dailyWage,
       color: "#eab308", // Kuning teknisi
       speed: 76,
     },
@@ -99,75 +136,81 @@
     bobocabin: {
       id: "bobocabin",
       name: "Bobocabin",
-      cost: 500,
-      baseIncome: 140,
-      upkeep: 20,
+      cost: ECONOMY.cabin.cost,
+      baseIncome: ECONOMY.cabin.guestPayment,
+      upkeep: ECONOMY.cabin.maintenancePerDay,
       capacity: 2,
       isCabin: true,
-      description: "Kabin kayu sederhana dengan dinding cokelat dan atap segitiga.",
+      description: `Kabin kayu standar (+${ECONOMY.cabin.incomePerHour}/jam · +${ECONOMY.cabin.guestPayment}/tamu · rawat ${ECONOMY.cabin.maintenancePerDay}/hr).`,
     },
     campfire: {
       id: "campfire",
       name: "Api Unggun",
-      cost: 150,
+      cost: ECONOMY.facilities.campfire.cost,
       baseIncome: 0,
-      upkeep: 10,
+      upkeep: 0,
       capacity: 0,
-      bonusPerCabin: 20,
+      bonusPerHour: ECONOMY.facilities.campfire.bonusPerHour,
+      bonusPerCabin: ECONOMY.facilities.campfire.bonusPerHour * ECONOMY.effectiveBonusHoursPerDay,
+      maxBonusPerCabin: ECONOMY.facilities.campfire.maxBonusPerCabin,
       isCabin: false,
-      description: "Bonus +20/hari untuk tiap kabin di sekitarnya.",
+      description: `Bonus +${ECONOMY.facilities.campfire.bonusPerHour}/jam (+${ECONOMY.facilities.campfire.bonusPerHour * ECONOMY.effectiveBonusHoursPerDay}/hr) untuk kabin terdekat.`,
     },
     bbq: {
       id: "bbq",
       name: "Area BBQ",
-      cost: 300,
-      baseIncome: 40,
-      upkeep: 15,
+      cost: ECONOMY.facilities.bbq.cost,
+      baseIncome: 0,
+      upkeep: 0,
       capacity: 0,
-      bonusPerCabin: 25,
+      bonusPerHour: ECONOMY.facilities.bbq.bonusPerHour,
+      bonusPerCabin: ECONOMY.facilities.bbq.bonusPerHour * ECONOMY.effectiveBonusHoursPerDay,
+      maxBonusPerCabin: ECONOMY.facilities.bbq.maxBonusPerCabin,
       isCabin: false,
-      description: "Pendapatan +40 & bonus +25/kabin sekitar.",
+      description: `Bonus +${ECONOMY.facilities.bbq.bonusPerHour}/jam (+${ECONOMY.facilities.bbq.bonusPerHour * ECONOMY.effectiveBonusHoursPerDay}/hr) untuk kabin terdekat.`,
     },
     path: {
       id: "path",
       name: "Dek Kayu",
-      cost: 40,
+      cost: ECONOMY.facilities.path.cost,
       baseIncome: 0,
       upkeep: 0,
       capacity: 0,
-      bonusPerCabin: 10,
+      bonusPerHour: ECONOMY.facilities.path.bonusPerHour,
+      bonusPerCabin: ECONOMY.facilities.path.bonusPerHour * ECONOMY.effectiveBonusHoursPerDay,
+      maxBonusPerCabin: ECONOMY.facilities.path.maxBonusPerCabin,
       orthogonalOnly: true,
       isCabin: false,
-      description: "Jalan kayu rapi (+10/hari untuk kabin bersebelahan).",
+      description: `Jalan kayu rapi (+${ECONOMY.facilities.path.bonusPerHour}/jam · +${ECONOMY.facilities.path.bonusPerHour * ECONOMY.effectiveBonusHoursPerDay}/hr untuk kabin bersebelahan).`,
     },
     pine: {
       id: "pine",
       name: "Pohon Pinus",
-      cost: 5,
+      cost: ECONOMY.plants.pine.cost,
       baseIncome: 0,
       upkeep: 0,
       capacity: 0,
       isCabin: false,
       isPlant: true,
-      description: "Suasana hutan sejuk: +2/hari per kabin sekitar (maks. +6/kabin).",
+      description: `Suasana hutan sejuk: +${ECONOMY.plants.pine.bonusPerCabin}/hari per kabin sekitar (maks. +${ECONOMY.plants.pine.maxBonusPerCabin}/kabin).`,
     },
     flower: {
       id: "flower",
       name: "Bunga Merah",
-      cost: 2,
+      cost: ECONOMY.plants.flower.cost,
       baseIncome: 0,
       upkeep: 0,
       capacity: 0,
       isCabin: false,
       isPlant: true,
-      description: "Memperindah sekitar: +3/tamu per kabin sekitar (maks. +9/kabin).",
+      description: `Memperindah sekitar: +${ECONOMY.plants.flower.bonusPerCabin}/tamu per kabin sekitar (maks. +${ECONOMY.plants.flower.maxBonusPerCabin}/kabin).`,
     },
   };
 
-  const PINE_BONUS_PER_CABIN = 2;
-  const PINE_MAX_BONUS_PER_CABIN = 6;
-  const FLOWER_BONUS_PER_CABIN = 3;
-  const FLOWER_MAX_BONUS_PER_CABIN = 9;
+  const PINE_BONUS_PER_CABIN = ECONOMY.plants.pine.bonusPerCabin;
+  const PINE_MAX_BONUS_PER_CABIN = ECONOMY.plants.pine.maxBonusPerCabin;
+  const FLOWER_BONUS_PER_CABIN = ECONOMY.plants.flower.bonusPerCabin;
+  const FLOWER_MAX_BONUS_PER_CABIN = ECONOMY.plants.flower.maxBonusPerCabin;
 
   // =========================================================================
   // STATE GAME
@@ -262,10 +305,12 @@
   };
 
   const balanceEl = document.getElementById("balanceValue");
+  const goalBadgeEl = document.getElementById("goalBadge");
   const dayEl = document.getElementById("dayValue");
   const profitEl = document.getElementById("profitValue");
   const guestEl = document.getElementById("guestValue");
   const timeOfDayEl = document.getElementById("timeOfDayValue");
+  const todaySummaryEl = document.getElementById("todaySummary");
   const dayProgressFillEl = document.getElementById("dayProgressFill");
   const tileTooltipEl = document.getElementById("tileTooltip");
   const toastContainerEl = document.getElementById("toastContainer");
@@ -968,29 +1013,52 @@
   }
 
   function updateDailySummaryCard() {
+    const staffWages = getTotalStaffDailyWage();
+    const cabinMaintenance = countCabins() * CABIN_DAILY_MAINTENANCE;
+    const todayExpense = staffWages + cabinMaintenance;
+    const todayIncome = state.dayIncome;
+    const todayProfit = todayIncome - todayExpense;
+
+    if (todaySummaryEl) {
+      const todaySign = todayProfit >= 0 ? "+" : "";
+      todaySummaryEl.innerHTML =
+        `<span>H${state.day}: <strong class="summary-val income">+${todayIncome}</strong> · ` +
+        `<strong class="summary-val expense">-${todayExpense}</strong></span>` +
+        `<span class="today-profit ${todayProfit > 0 ? "positive" : todayProfit < 0 ? "negative" : ""}">` +
+        `Profit ${todaySign}${todayProfit}</span>`;
+    }
+
     if (!summaryTitleEl) return;
     const summary = state.lastDaySummary;
+    const showLastCompleted = Boolean(summary && state.dayIncome === 0 && state.dayProgress < 0.15);
 
-    if (!summary) {
-      summaryTitleEl.textContent = "Ringkasan Harian";
-      summaryDetailEl.textContent = "Menunggu akhir Hari 1";
-      summaryIncomeEl.textContent = "+0";
-      summaryExpenseEl.textContent = "-0";
-      summaryProfitEl.textContent = "+0";
+    if (showLastCompleted) {
+      summaryTitleEl.textContent = `Ringkasan Hari ${summary.day}`;
+      summaryDetailEl.textContent = `Gaji ${summary.staffWages} · Rawat ${summary.cabinMaintenance}`;
+      summaryIncomeEl.textContent = `+${summary.income}`;
+      summaryExpenseEl.textContent = `-${summary.expense}`;
+
+      const sign = summary.profit >= 0 ? "+" : "";
+      summaryProfitEl.textContent = `${sign}${summary.profit}`;
       summaryProfitEl.classList.remove("positive", "negative");
+      if (summary.profit > 0) summaryProfitEl.classList.add("positive");
+      else if (summary.profit < 0) summaryProfitEl.classList.add("negative");
       return;
     }
 
-    summaryTitleEl.textContent = `Ringkasan Hari ${summary.day}`;
-    summaryDetailEl.textContent = `Gaji ${summary.staffWages} · Rawat ${summary.cabinMaintenance}`;
-    summaryIncomeEl.textContent = `+${summary.income}`;
-    summaryExpenseEl.textContent = `-${summary.expense}`;
+    summaryTitleEl.textContent = `Hari ${state.day} (Berjalan)`;
+    const lastNote = summary
+      ? ` · H${summary.day} ${summary.profit >= 0 ? "+" : ""}${summary.profit}`
+      : "";
+    summaryDetailEl.textContent = `Gaji ${staffWages} · Rawat ${cabinMaintenance}${lastNote}`;
+    summaryIncomeEl.textContent = `+${todayIncome}`;
+    summaryExpenseEl.textContent = `-${todayExpense}`;
 
-    const sign = summary.profit >= 0 ? "+" : "";
-    summaryProfitEl.textContent = `${sign}${summary.profit}`;
+    const sign = todayProfit >= 0 ? "+" : "";
+    summaryProfitEl.textContent = `${sign}${todayProfit}`;
     summaryProfitEl.classList.remove("positive", "negative");
-    if (summary.profit > 0) summaryProfitEl.classList.add("positive");
-    else if (summary.profit < 0) summaryProfitEl.classList.add("negative");
+    if (todayProfit > 0) summaryProfitEl.classList.add("positive");
+    else if (todayProfit < 0) summaryProfitEl.classList.add("negative");
   }
 
   function showEndGameOverlay(status) {
@@ -1339,6 +1407,42 @@
     return total;
   }
 
+  function getCabinFacilityBonus(r, c) {
+    let campfireBonus = 0;
+    let bbqBonus = 0;
+    let pathBonus = 0;
+    const neighbors = getNeighbors(r, c, true);
+    for (const n of neighbors) {
+      if (!n.cell) continue;
+      const nDef = BUILDINGS[n.cell.type];
+      if (!nDef || !nDef.bonusPerCabin) continue;
+      if (nDef.orthogonalOnly) {
+        const isOrtho = Math.abs(n.r - r) + Math.abs(n.c - c) === 1;
+        if (!isOrtho) continue;
+      }
+      if (n.cell.type === "campfire") campfireBonus += nDef.bonusPerCabin;
+      else if (n.cell.type === "bbq") bbqBonus += nDef.bonusPerCabin;
+      else if (n.cell.type === "path") pathBonus += nDef.bonusPerCabin;
+    }
+    campfireBonus = Math.min(ECONOMY.facilities.campfire.maxBonusPerCabin, campfireBonus);
+    bbqBonus = Math.min(ECONOMY.facilities.bbq.maxBonusPerCabin, bbqBonus);
+    pathBonus = Math.min(ECONOMY.facilities.path.maxBonusPerCabin, pathBonus);
+    return campfireBonus + bbqBonus + pathBonus;
+  }
+
+  function getTotalDailyFacilityBonus() {
+    let total = 0;
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (cell && cell.type === "bobocabin") {
+          total += getCabinFacilityBonus(r, c);
+        }
+      }
+    }
+    return total;
+  }
+
   function countCabins() {
     let count = 0;
     for (let r = 0; r < GRID_SIZE; r++) {
@@ -1355,11 +1459,13 @@
 
     const finishedDay = state.day;
     const pineAtmosphereBonus = getTotalDailyPineBonus();
-    if (pineAtmosphereBonus > 0) {
-      state.balance += pineAtmosphereBonus;
-      state.profit += pineAtmosphereBonus;
-      state.dayIncome += pineAtmosphereBonus;
-      state.dayProfit += pineAtmosphereBonus;
+    const facilityDailyBonus = getTotalDailyFacilityBonus();
+    const endOfDayBonus = pineAtmosphereBonus + facilityDailyBonus;
+    if (endOfDayBonus > 0) {
+      state.balance += endOfDayBonus;
+      state.profit += endOfDayBonus;
+      state.dayIncome += endOfDayBonus;
+      state.dayProfit += endOfDayBonus;
     }
 
     const dailyIncome = state.dayIncome;
@@ -1382,17 +1488,19 @@
       profit: dailyProfit,
     };
 
-    updateDailySummaryCard();
-
     const profitSign = dailyProfit >= 0 ? "+" : "";
-    const pineNote = pineAtmosphereBonus > 0 ? ` · Pinus +${pineAtmosphereBonus}` : "";
+    const bonusParts = [];
+    if (facilityDailyBonus > 0) bonusParts.push(`Fasilitas +${facilityDailyBonus}`);
+    if (pineAtmosphereBonus > 0) bonusParts.push(`Pinus +${pineAtmosphereBonus}`);
+    const bonusNote = bonusParts.length > 0 ? ` · ${bonusParts.join(" · ")}` : "";
     showToast(
-      `Hari ${finishedDay} · Masuk +${dailyIncome}${pineNote} · Keluar -${dailyExpense} · Profit ${profitSign}${dailyProfit} (Tersimpan)`,
+      `Hari ${finishedDay} · Masuk +${dailyIncome}${bonusNote} · Keluar -${dailyExpense} · Profit ${profitSign}${dailyProfit} (Tersimpan)`,
       dailyProfit < 0
     );
 
     if (checkWinLose()) {
       updateHUD();
+      updateDailySummaryCard();
       saveProgress();
       return;
     }
@@ -1402,6 +1510,7 @@
     state.dayIncome = 0;
     state.dayProfit = 0;
     updateHUD();
+    updateDailySummaryCard();
     saveProgress();
   }
 
@@ -1550,6 +1659,7 @@
     guestEl.textContent = guestSummary;
     timeOfDayEl.textContent = getTimeOfDayLabel(state.dayProgress);
     dayProgressFillEl.style.width = `${Math.floor(state.dayProgress * 100)}%`;
+    updateDailySummaryCard();
   }
 
   function updateTooltip() {
@@ -1577,14 +1687,19 @@
         html += `Kondisi: <strong style="color:#6ea8fe">Rusak (Butuh Technician)</strong><br/>`;
       }
       const { pineDailyBonus, flowerStayBonus } = getCabinPlantBonuses(r, c);
+      const facilityDailyBonus = getCabinFacilityBonus(r, c);
       const totalCheckout = GUEST_PAYMENT + flowerStayBonus;
       html += `Bayar Check-out: +${totalCheckout}`;
       if (flowerStayBonus > 0) {
         html += ` <span style="color:#ffb3ba">(Bunga +${flowerStayBonus}, maks. +${FLOWER_MAX_BONUS_PER_CABIN})</span>`;
       }
+      if (facilityDailyBonus > 0) {
+        html += `<br/><span style="color:#f4c95d">Bonus Fasilitas: +${facilityDailyBonus}/hari</span>`;
+      }
       if (pineDailyBonus > 0) {
         html += `<br/><span style="color:#8ce99a">Suasana Pinus: +${pineDailyBonus}/hari (maks. +${PINE_MAX_BONUS_PER_CABIN})</span>`;
       }
+      html += `<br/>Perawatan: -${CABIN_DAILY_MAINTENANCE}/hari`;
     } else if (cell.type === "pine") {
       const nearbyCabins = countAdjacentCabins(r, c);
       html += `${def.description}<br/>`;
@@ -3789,9 +3904,44 @@
     window.visualViewport.addEventListener("resize", resizeCanvas);
   }
 
+  function syncEconomyUI() {
+    if (goalBadgeEl) {
+      goalBadgeEl.textContent = `Target ${WIN_TOTAL_PROFIT.toLocaleString("id-ID")}`;
+    }
+
+    const toolMetaMap = {
+      bobocabin: `Biaya ${ECONOMY.cabin.cost} · +${ECONOMY.cabin.guestPayment}/tamu`,
+      campfire: `Biaya ${ECONOMY.facilities.campfire.cost} · +${ECONOMY.facilities.campfire.bonusPerHour}/jam`,
+      bbq: `Biaya ${ECONOMY.facilities.bbq.cost} · +${ECONOMY.facilities.bbq.bonusPerHour}/jam`,
+      path: `Biaya ${ECONOMY.facilities.path.cost} · +${ECONOMY.facilities.path.bonusPerHour}/jam`,
+      pine: `Biaya ${ECONOMY.plants.pine.cost} · +${ECONOMY.plants.pine.bonusPerCabin}/hr`,
+      flower: `Biaya ${ECONOMY.plants.flower.cost} · +${ECONOMY.plants.flower.bonusPerCabin}/tamu`,
+    };
+    for (const btn of toolButtons) {
+      const toolId = btn.dataset.tool;
+      const metaEl = btn.querySelector(".tool-meta");
+      if (metaEl && toolMetaMap[toolId]) {
+        metaEl.textContent = toolMetaMap[toolId];
+      }
+      if (BUILDINGS[toolId] && BUILDINGS[toolId].description) {
+        btn.title = BUILDINGS[toolId].description;
+      }
+    }
+
+    for (const btn of hireRoleButtons) {
+      const roleId = btn.dataset.hireRole;
+      const roleDef = STAFF_ROLES[roleId];
+      const metaEl = btn.querySelector(".hire-meta");
+      if (roleDef && metaEl) {
+        metaEl.innerHTML = `${roleDef.cost} · <span class="hire-wage">${roleDef.wage}/hr</span>`;
+      }
+    }
+  }
+
   // =========================================================================
   // MULAI GAME
   // =========================================================================
+  syncEconomyUI();
   initGrid();
   initThreeScene();
   resizeCanvas();
@@ -3801,6 +3951,8 @@
   updateStaffPanel();
   updateDailySummaryCard();
   updateSaveButtons();
-  showToast("Selamat datang di Bobocabin Cikole 3D! Capai profit total 5.000.");
+  showToast(
+    `Selamat datang di Bobocabin Cikole 3D! Capai profit total ${WIN_TOTAL_PROFIT.toLocaleString("id-ID")}.`
+  );
   requestAnimationFrame(gameLoop);
 })();
