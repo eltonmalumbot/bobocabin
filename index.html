@@ -188,7 +188,44 @@
   <!-- Lapisan Floating Text 3D -->
   <div class="floating-text-layer" id="floatingTextLayer" aria-hidden="true"></div>
 
-  <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="game.js"></script>
+  <script>
+    (function loadThreeAndBoot() {
+      const sources = [
+        "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.149.0/three.min.js",
+        "https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js",
+        "https://unpkg.com/three@0.149.0/build/three.min.js",
+        "vendor/three.min.js",
+      ];
+
+      function bootGame() {
+        const gameScript = document.createElement("script");
+        gameScript.src = "game.js";
+        document.body.appendChild(gameScript);
+      }
+
+      function tryLoad(idx) {
+        if (typeof window.THREE !== "undefined") {
+          bootGame();
+          return;
+        }
+        if (idx >= sources.length) {
+          bootGame();
+          return;
+        }
+        const script = document.createElement("script");
+        script.src = sources[idx];
+        script.onload = function () {
+          if (typeof window.THREE !== "undefined") bootGame();
+          else tryLoad(idx + 1);
+        };
+        script.onerror = function () {
+          tryLoad(idx + 1);
+        };
+        document.body.appendChild(script);
+      }
+
+      tryLoad(0);
+    })();
+  </script>
 </body>
 </html>
