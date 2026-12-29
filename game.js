@@ -217,6 +217,8 @@
     hoverGroup: null,
     hoverFillMat: null,
     hoverBorderMat: null,
+    hoverAlpha: 0,
+    gridTileMeshes: [],
     pathsGroup: null,
     buildingsGroup: null,
     charactersGroup: null,
@@ -2560,6 +2562,7 @@
     ];
 
     const gridGroup = new THREE.Group();
+    const gridTileMeshes = [];
     for (let r = 0; r < GRID_SIZE; r++) {
       for (let c = 0; c < GRID_SIZE; c++) {
         const v = state.tileVariants[r][c];
@@ -2568,7 +2571,9 @@
         const pos = tileToWorld(r, c);
         tileMesh.position.set(pos.x, 0, pos.z);
         tileMesh.receiveShadow = true;
+        tileMesh.userData = { r, c };
         gridGroup.add(tileMesh);
+        gridTileMeshes.push(tileMesh);
       }
     }
     scene.add(gridGroup);
@@ -2629,26 +2634,30 @@
     const embersGroup = new THREE.Group();
     scene.add(pathsGroup, buildingsGroup, charactersGroup, embersGroup);
 
-    // Hover Highlight Mesh
+    // Hover Highlight Mesh (sorotan warna halus di atas sel grid)
     const hoverGroup = new THREE.Group();
     const hoverFillMat = new THREE.MeshBasicMaterial({
-      color: 0xf4c95d,
+      color: 0xf5dc82,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.24,
       depthWrite: false,
     });
-    const hoverFill = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.94), hoverFillMat);
+    const hoverFill = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), hoverFillMat);
     hoverFill.rotation.x = -Math.PI / 2;
-    hoverFill.position.y = 0.045;
+    hoverFill.position.y = 0.042;
     hoverGroup.add(hoverFill);
 
     const borderPts = [
-      new THREE.Vector3(-0.48, 0.05, -0.48),
-      new THREE.Vector3(0.48, 0.05, -0.48),
-      new THREE.Vector3(0.48, 0.05, 0.48),
-      new THREE.Vector3(-0.48, 0.05, 0.48),
+      new THREE.Vector3(-0.48, 0.048, -0.48),
+      new THREE.Vector3(0.48, 0.048, -0.48),
+      new THREE.Vector3(0.48, 0.048, 0.48),
+      new THREE.Vector3(-0.48, 0.048, 0.48),
     ];
-    const hoverBorderMat = new THREE.LineBasicMaterial({ color: 0xf4c95d });
+    const hoverBorderMat = new THREE.LineBasicMaterial({
+      color: 0xf8e39a,
+      transparent: true,
+      opacity: 0.65,
+    });
     const hoverBorder = new THREE.LineLoop(
       new THREE.BufferGeometry().setFromPoints(borderPts),
       hoverBorderMat
@@ -2678,6 +2687,8 @@
     threeState.hoverGroup = hoverGroup;
     threeState.hoverFillMat = hoverFillMat;
     threeState.hoverBorderMat = hoverBorderMat;
+    threeState.hoverAlpha = 0;
+    threeState.gridTileMeshes = gridTileMeshes;
     threeState.pathsGroup = pathsGroup;
     threeState.buildingsGroup = buildingsGroup;
     threeState.charactersGroup = charactersGroup;
@@ -2888,9 +2899,17 @@
 
   function updateHoverMesh3D() {
     if (!state.hoveredTile) {
-      threeState.hoverGroup.visible = false;
+      threeState.hoverAlpha += (0 - threeState.hoverAlpha) * 0.25;
+      if (threeState.hoverAlpha < 0.01) {
+        threeState.hoverAlpha = 0;
+        threeState.hoverGroup.visible = false;
+      } else {
+        threeState.hoverFillMat.opacity = 0.24 * threeState.hoverAlpha;
+        threeState.hoverBorderMat.opacity = 0.65 * threeState.hoverAlpha;
+      }
       return;
     }
+
     const { r, c } = state.hoveredTile;
     const existing = state.grid[r][c];
     const tool = state.selectedTool;
@@ -2903,9 +2922,20 @@
     }
 
     const pos = tileToWorld(r, c);
-    threeState.hoverGroup.position.set(pos.x, 0, pos.z);
-    threeState.hoverFillMat.color.setHex(valid ? 0xf4c95d : 0xd96b52);
-    threeState.hoverBorderMat.color.setHex(valid ? 0xf4c95d : 0xe07a5f);
+    if (!threeState.hoverGroup.visible) {
+      threeState.hoverGroup.position.set(pos.x, 0, pos.z);
+    } else {
+      threeState.hoverGroup.position.x += (pos.x - threeState.hoverGroup.position.x) * 0.38;
+      threeState.hoverGroup.position.z += (pos.z - threeState.hoverGroup.position.z) * 0.38;
+    }
+
+    threeState.hoverAlpha += (1 - threeState.hoverAlpha) * 0.28;
+    const pulse = 0.9 + Math.sin(state.elapsedTime * 4.5) * 0.1;
+
+    threeState.hoverFillMat.color.setHex(valid ? 0xf5dc82 : 0xe07a62);
+    threeState.hoverBorderMat.color.setHex(valid ? 0xf8e6a0 : 0xe89078);
+    threeState.hoverFillMat.opacity = (valid ? 0.23 : 0.25) * pulse * threeState.hoverAlpha;
+    threeState.hoverBorderMat.opacity = 0.68 * threeState.hoverAlpha;
     threeState.hoverGroup.visible = true;
   }
 
@@ -3000,6 +3030,19 @@
     threeState.ndcPointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
     threeState.raycaster.setFromCamera(threeState.ndcPointer, threeState.camera);
+
+    // Raycasting langsung ke mesh sel grid 10x10 di dunia 3D
+    if (threeState.gridTileMeshes.length > 0) {
+      const hits = threeState.raycaster.intersectObjects(threeState.gridTileMeshes, false);
+      if (hits.length > 0 && hits[0].object && hits[0].object.userData) {
+        const { r, c } = hits[0].object.userData;
+        if (r >= 0 && r < GRID_SIZE && c >= 0 && c < GRID_SIZE) {
+          return { r, c };
+        }
+      }
+    }
+
+    // Fallback ke bidang tanah agar celah tipis antar sel tetap mulus saat hover/klik
     const hit = threeState.raycaster.ray.intersectPlane(
       threeState.groundPlane,
       threeState.rayHit
