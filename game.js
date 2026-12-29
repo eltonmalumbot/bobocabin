@@ -3223,14 +3223,31 @@
   // =========================================================================
   // INPUT MOUSE, SENTUH, & KEYBOARD (RAYCASTING ISOMETRIK 3D)
   // =========================================================================
-  function getTileFromPoint(clientX, clientY) {
-    if (!threeState.initialized || !threeState.camera) return null;
+  function getCanvasNdcFromClientPoint(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
 
-    threeState.ndcPointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-    threeState.ndcPointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    // Hitung koordinat relatif terhadap posisi canvas & skala devicePixelRatio (backing store)
+    const dprX = canvas.width > 0 ? canvas.width / rect.width : state.viewport.dpr || 1;
+    const dprY = canvas.height > 0 ? canvas.height / rect.height : state.viewport.dpr || 1;
+    const bufferW = canvas.width > 0 ? canvas.width : rect.width * dprX;
+    const bufferH = canvas.height > 0 ? canvas.height : rect.height * dprY;
 
+    const pixelX = (clientX - rect.left) * dprX;
+    const pixelY = (clientY - rect.top) * dprY;
+
+    return {
+      x: (pixelX / bufferW) * 2 - 1,
+      y: -(pixelY / bufferH) * 2 + 1,
+    };
+  }
+
+  function getTileFromPoint(clientX, clientY) {
+    if (!threeState.initialized || !threeState.camera) return null;
+    const ndc = getCanvasNdcFromClientPoint(clientX, clientY);
+    if (!ndc) return null;
+
+    threeState.ndcPointer.set(ndc.x, ndc.y);
     threeState.raycaster.setFromCamera(threeState.ndcPointer, threeState.camera);
 
     // Raycasting langsung ke mesh sel grid 10x10 di dunia 3D
@@ -3244,7 +3261,7 @@
       }
     }
 
-    // Fallback ke bidang tanah agar celah tipis antar sel tetap mulus saat hover/klik
+    // Fallback ke bidang tanah agar celah tipis antar sel tetap mulus saat hover/klik/tap
     const hit = threeState.raycaster.ray.intersectPlane(
       threeState.groundPlane,
       threeState.rayHit
@@ -3271,13 +3288,48 @@
     }
   }
 
+  // Cegah scroll halaman, pull-to-refresh, dan pinch/double-tap zoom saat menyentuh canvas
+  canvas.addEventListener(
+    "touchstart",
+    (e) => {
+      e.preventDefault();
+    },
+    { passive: false }
+  );
+
+  canvas.addEventListener(
+    "touchmove",
+    (e) => {
+      e.preventDefault();
+    },
+    { passive: false }
+  );
+
+  canvas.addEventListener(
+    "touchend",
+    (e) => {
+      e.preventDefault();
+    },
+    { passive: false }
+  );
+
+  canvas.addEventListener("gesturestart", (e) => e.preventDefault());
+  canvas.addEventListener("gesturechange", (e) => e.preventDefault());
+
+  let activeTouchPointerId = null;
+
   canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch" && activeTouchPointerId !== null && e.pointerId !== activeTouchPointerId) {
+      return;
+    }
     state.mouseX = e.clientX;
     state.mouseY = e.clientY;
     state.hoveredTile = getTileFromPoint(e.clientX, e.clientY);
-    updateTooltip();
+    if (e.pointerType !== "touch") {
+      updateTooltip();
+    }
 
-    // Izinkan drag untuk membangun Dek Kayu atau Bongkar secara cepat
+    // Izinkan drag (mouse / sentuh) untuk membangun Dek Kayu atau Bongkar secara cepat
     if (
       state.isPointerDown &&
       state.hoveredTile &&
@@ -3288,16 +3340,40 @@
   });
 
   canvas.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.pointerType === "touch") {
+      if (!e.isPrimary) return;
+      activeTouchPointerId = e.pointerId;
+      e.preventDefault();
+    }
+
     state.isPointerDown = true;
+    state.mouseX = e.clientX;
+    state.mouseY = e.clientY;
     const tile = getTileFromPoint(e.clientX, e.clientY);
+    state.hoveredTile = tile;
+
     if (tile) {
       interactWithTile(tile.r, tile.c);
-      updateTooltip();
+      if (e.pointerType !== "touch") {
+        updateTooltip();
+      } else {
+        tileTooltipEl.classList.add("hidden");
+      }
     }
   });
 
-  window.addEventListener("pointerup", () => {
+  window.addEventListener("pointerup", (e) => {
+    if (e.pointerType === "touch" && e.pointerId === activeTouchPointerId) {
+      activeTouchPointerId = null;
+    }
+    state.isPointerDown = false;
+  });
+
+  window.addEventListener("pointercancel", (e) => {
+    if (e.pointerType === "touch" && e.pointerId === activeTouchPointerId) {
+      activeTouchPointerId = null;
+    }
     state.isPointerDown = false;
   });
 
@@ -3305,6 +3381,23 @@
     state.hoveredTile = null;
     tileTooltipEl.classList.add("hidden");
   });
+
+  // Fallback sentuh jika browser lama tidak mendukung PointerEvent
+  if (!window.PointerEvent) {
+    canvas.addEventListener(
+      "touchstart",
+      (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        const touch = e.touches[0];
+        const tile = getTileFromPoint(touch.clientX, touch.clientY);
+        state.hoveredTile = tile;
+        if (tile) {
+          interactWithTile(tile.r, tile.c);
+        }
+      },
+      { passive: false }
+    );
+  }
 
   for (const btn of toolButtons) {
     btn.addEventListener("click", () => selectTool(btn.dataset.tool));
