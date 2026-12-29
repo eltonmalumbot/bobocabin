@@ -143,6 +143,21 @@
   <!-- Panel Info Tile saat Hover -->
   <div class="tile-tooltip hidden" id="tileTooltip"></div>
 
+  <!-- Panel Konfirmasi Bangun / Tanam (dengan safe-area inset) -->
+  <div class="build-confirm-layer" id="buildConfirmLayer" aria-live="polite">
+    <div class="build-confirm-panel hidden" id="buildConfirmPanel" role="dialog" aria-label="Konfirmasi Bangun atau Tanam">
+      <div class="build-confirm-header">
+        <span class="build-confirm-name" id="buildConfirmName">Bobocabin</span>
+        <span class="build-confirm-cost" id="buildConfirmCost">Biaya 250</span>
+      </div>
+      <div class="build-confirm-warn hidden" id="buildConfirmWarn">Saldo tidak cukup</div>
+      <div class="build-confirm-actions">
+        <button class="confirm-btn confirm-cancel" id="cancelBuildBtn" type="button">Batal</button>
+        <button class="confirm-btn confirm-ok" id="confirmBuildBtn" type="button">Konfirmasi</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toolbar Bawah: Pilihan Bangunan -->
   <nav class="build-toolbar" aria-label="Menu Bangunan">
     <button class="tool-btn active" data-tool="bobocabin" title="Kabin kayu standar Bobocabin Cikole">

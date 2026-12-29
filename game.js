@@ -248,6 +248,7 @@
     floatingTexts: [],
     embers: [],
     hoveredTile: null,
+    pendingAction: null,
     mouseX: 0,
     mouseY: 0,
     isPointerDown: false,
@@ -313,6 +314,13 @@
   const todaySummaryEl = document.getElementById("todaySummary");
   const dayProgressFillEl = document.getElementById("dayProgressFill");
   const tileTooltipEl = document.getElementById("tileTooltip");
+  const buildConfirmLayerEl = document.getElementById("buildConfirmLayer");
+  const buildConfirmPanelEl = document.getElementById("buildConfirmPanel");
+  const buildConfirmNameEl = document.getElementById("buildConfirmName");
+  const buildConfirmCostEl = document.getElementById("buildConfirmCost");
+  const buildConfirmWarnEl = document.getElementById("buildConfirmWarn");
+  const confirmBuildBtn = document.getElementById("confirmBuildBtn");
+  const cancelBuildBtn = document.getElementById("cancelBuildBtn");
   const toastContainerEl = document.getElementById("toastContainer");
   const nextDayBtn = document.getElementById("nextDayBtn");
   const newGameBtn = document.getElementById("newGameBtn");
@@ -1062,6 +1070,7 @@
   }
 
   function showEndGameOverlay(status) {
+    closeBuildConfirm();
     state.gameStatus = status;
     const isWin = status === "won";
 
@@ -1207,6 +1216,7 @@
   }
 
   function loadProgress() {
+    closeBuildConfirm();
     let raw = null;
     try {
       raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
@@ -1515,8 +1525,141 @@
   }
 
   // =========================================================================
-  // INTERAKSI BANGUN & BONGKAR
+  // KONFIRMASI & INTERAKSI BANGUN / TANAM / BONGKAR
   // =========================================================================
+  function getTileScreenCoords(r, c) {
+    if (threeState.initialized && threeState.camera && threeState.projVec) {
+      const wp = tileToWorld(r, c);
+      threeState.projVec.set(wp.x, 0.25, wp.z);
+      threeState.projVec.project(threeState.camera);
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: rect.left + (threeState.projVec.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-threeState.projVec.y * 0.5 + 0.5) * rect.height,
+      };
+    }
+    return { x: state.mouseX, y: state.mouseY };
+  }
+
+  function positionBuildConfirmPanel() {
+    if (!state.pendingAction || !buildConfirmPanelEl || !buildConfirmLayerEl) return;
+    const layerRect = buildConfirmLayerEl.getBoundingClientRect();
+    const panelRect = buildConfirmPanelEl.getBoundingClientRect();
+    const panelW = panelRect.width || 230;
+    const panelH = panelRect.height || 108;
+
+    const anchor = getTileScreenCoords(state.pendingAction.r, state.pendingAction.c);
+    const relX = anchor.x - layerRect.left;
+    const relY = anchor.y - layerRect.top;
+
+    // Posisikan sedikit di atas sel; jika terlalu dekat tepi atas, taruh di bawah sel
+    const gap = 18;
+    let left = relX - panelW / 2;
+    let top = relY - panelH - gap;
+    if (top < 6) {
+      top = relY + gap + 12;
+    }
+
+    const maxLeft = Math.max(0, layerRect.width - panelW);
+    const maxTop = Math.max(0, layerRect.height - panelH);
+    left = Math.max(0, Math.min(left, maxLeft));
+    top = Math.max(0, Math.min(top, maxTop));
+
+    buildConfirmPanelEl.style.left = `${Math.round(left)}px`;
+    buildConfirmPanelEl.style.top = `${Math.round(top)}px`;
+  }
+
+  function updateBuildConfirmUI() {
+    if (!state.pendingAction || !buildConfirmPanelEl) return;
+    const def = BUILDINGS[state.pendingAction.tool];
+    if (!def) {
+      closeBuildConfirm();
+      return;
+    }
+
+    const affordable = state.balance >= def.cost;
+    if (buildConfirmNameEl) buildConfirmNameEl.textContent = def.name;
+    if (buildConfirmCostEl) buildConfirmCostEl.textContent = `Biaya ${def.cost}`;
+    if (confirmBuildBtn) confirmBuildBtn.disabled = !affordable;
+    if (buildConfirmWarnEl) {
+      if (affordable) {
+        buildConfirmWarnEl.classList.add("hidden");
+      } else {
+        buildConfirmWarnEl.textContent = `Saldo tidak cukup (saldo ${Math.round(state.balance).toLocaleString("id-ID")})`;
+        buildConfirmWarnEl.classList.remove("hidden");
+      }
+    }
+
+    positionBuildConfirmPanel();
+  }
+
+  function openBuildConfirm(r, c, tool) {
+    state.pendingAction = { r, c, tool };
+    tileTooltipEl.classList.add("hidden");
+    if (buildConfirmPanelEl) {
+      buildConfirmPanelEl.classList.remove("hidden");
+    }
+    updateBuildConfirmUI();
+  }
+
+  function closeBuildConfirm() {
+    state.pendingAction = null;
+    if (buildConfirmPanelEl) {
+      buildConfirmPanelEl.classList.add("hidden");
+    }
+  }
+
+  function executeBuildAction(r, c, tool) {
+    if (state.gameStatus !== "playing") return;
+    if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) return;
+    const def = BUILDINGS[tool];
+    if (!def) return;
+
+    const existing = state.grid[r][c];
+    // Tanaman hanya bisa ditanam di sel kosong; bangunan/kabin boleh menimpa tanaman agar tanaman tidak menghalangi pembangunan
+    if (existing && (def.isPlant || !isPlantType(existing.type))) {
+      showToast(
+        def.isPlant
+          ? "Sel sudah terisi! Pilih sel kosong untuk menanam."
+          : "Sel sudah terisi! Pilih sel kosong untuk membangun.",
+        true
+      );
+      return;
+    }
+
+    if (state.balance < def.cost) {
+      showToast(
+        `Saldo tidak cukup! Butuh ${def.cost} untuk ${def.isPlant ? "menanam" : "membangun"} ${def.name}.`,
+        true
+      );
+      return;
+    }
+
+    state.balance -= def.cost;
+    state.grid[r][c] = {
+      type: tool,
+      cabinType: def.isCabin ? "standard" : null,
+      builtAt: state.elapsedTime,
+      popScale: 0.4,
+      status: def.isCabin ? "clean" : null,
+      isBroken: false,
+      useCount: 0,
+      reservedBy: null,
+      assignedStaffId: null,
+      assignedServiceStaffId: null,
+      assignedTechId: null,
+      roomServiceDelivered: false,
+      stayProgress: 0,
+      cleanProgress: 0,
+      repairProgress: 0,
+    };
+
+    const pos = tileToPixelCenter(r, c);
+    addFloatingText(pos.x, pos.y - 6, `-${def.cost}`, "#f5cba7");
+    rebuildCabinPaths();
+    updateHUD();
+  }
+
   function interactWithTile(r, c) {
     if (state.gameStatus !== "playing") return;
     if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) return;
@@ -1556,37 +1699,8 @@
       }
     }
 
-    if (state.balance < def.cost) {
-      showToast(
-        `Saldo tidak cukup! Butuh ${def.cost} untuk ${def.isPlant ? "menanam" : "membangun"} ${def.name}.`,
-        true
-      );
-      return;
-    }
-
-    state.balance -= def.cost;
-    state.grid[r][c] = {
-      type: tool,
-      cabinType: def.isCabin ? "standard" : null,
-      builtAt: state.elapsedTime,
-      popScale: 0.4,
-      status: def.isCabin ? "clean" : null,
-      isBroken: false,
-      useCount: 0,
-      reservedBy: null,
-      assignedStaffId: null,
-      assignedServiceStaffId: null,
-      assignedTechId: null,
-      roomServiceDelivered: false,
-      stayProgress: 0,
-      cleanProgress: 0,
-      repairProgress: 0,
-    };
-
-    const pos = tileToPixelCenter(r, c);
-    addFloatingText(pos.x, pos.y - 6, `-${def.cost}`, "#f5cba7");
-    rebuildCabinPaths();
-    updateHUD();
+    // Tampilkan konfirmasi sebelum membangun atau menanam
+    openBuildConfirm(r, c, tool);
   }
 
   function addFloatingText(x, y, text, color) {
@@ -1660,10 +1774,13 @@
     timeOfDayEl.textContent = getTimeOfDayLabel(state.dayProgress);
     dayProgressFillEl.style.width = `${Math.floor(state.dayProgress * 100)}%`;
     updateDailySummaryCard();
+    if (state.pendingAction) {
+      updateBuildConfirmUI();
+    }
   }
 
   function updateTooltip() {
-    if (!state.hoveredTile) {
+    if (state.pendingAction || !state.hoveredTile) {
       tileTooltipEl.classList.add("hidden");
       return;
     }
@@ -3424,7 +3541,8 @@
   }
 
   function updateHoverMesh3D() {
-    if (!state.hoveredTile) {
+    const activeTile = state.pendingAction || state.hoveredTile;
+    if (!activeTile) {
       threeState.hoverAlpha += (0 - threeState.hoverAlpha) * 0.25;
       if (threeState.hoverAlpha < 0.01) {
         threeState.hoverAlpha = 0;
@@ -3436,9 +3554,9 @@
       return;
     }
 
-    const { r, c } = state.hoveredTile;
+    const { r, c } = activeTile;
     const existing = state.grid[r][c];
-    const tool = state.selectedTool;
+    const tool = state.pendingAction ? state.pendingAction.tool : state.selectedTool;
 
     let valid = false;
     if (!tool) {
@@ -3461,11 +3579,12 @@
 
     threeState.hoverAlpha += (1 - threeState.hoverAlpha) * 0.28;
     const pulse = 0.9 + Math.sin(state.elapsedTime * 4.5) * 0.1;
+    const isPending = Boolean(state.pendingAction);
 
     threeState.hoverFillMat.color.setHex(valid ? 0xf5dc82 : 0xe07a62);
     threeState.hoverBorderMat.color.setHex(valid ? 0xf8e6a0 : 0xe89078);
-    threeState.hoverFillMat.opacity = (valid ? 0.23 : 0.25) * pulse * threeState.hoverAlpha;
-    threeState.hoverBorderMat.opacity = 0.68 * threeState.hoverAlpha;
+    threeState.hoverFillMat.opacity = (isPending ? 0.34 : valid ? 0.23 : 0.25) * pulse * threeState.hoverAlpha;
+    threeState.hoverBorderMat.opacity = (isPending ? 0.92 : 0.68) * threeState.hoverAlpha;
     threeState.hoverGroup.visible = true;
   }
 
@@ -3531,6 +3650,9 @@
         threeState.camera.zoom = threeState.targetZoom;
       }
       threeState.camera.updateProjectionMatrix();
+      if (state.pendingAction) {
+        positionBuildConfirmPanel();
+      }
     }
 
     const nightFactor = getNightFactor();
@@ -3614,6 +3736,7 @@
   }
 
   function selectTool(toolName) {
+    closeBuildConfirm();
     state.selectedTool = toolName;
     for (const btn of toolButtons) {
       btn.classList.toggle("active", Boolean(toolName) && btn.dataset.tool === toolName);
@@ -3732,11 +3855,11 @@
       updateTooltip();
     }
 
-    // Izinkan drag (mouse / sentuh 1 jari) untuk membangun Dek Kayu atau Bongkar secara cepat
+    // Izinkan drag (mouse / sentuh 1 jari) hanya untuk Bongkar secara cepat
     if (
       state.isPointerDown &&
       state.hoveredTile &&
-      (state.selectedTool === "path" || state.selectedTool === "demolish")
+      state.selectedTool === "demolish"
     ) {
       interactWithTile(state.hoveredTile.r, state.hoveredTile.c);
     }
@@ -3764,9 +3887,16 @@
     const tile = getTileFromPoint(e.clientX, e.clientY);
     state.hoveredTile = tile;
 
+    // Jika panel konfirmasi sedang terbuka, tap sel lain / luar menutup panel tanpa mengubah apa pun
+    if (state.pendingAction) {
+      closeBuildConfirm();
+      state.isPointerDown = false;
+      return;
+    }
+
     if (tile) {
       interactWithTile(tile.r, tile.c);
-      if (state.grid[tile.r][tile.c]) {
+      if (!state.pendingAction && state.grid[tile.r][tile.c]) {
         updateTooltip();
       } else {
         tileTooltipEl.classList.add("hidden");
@@ -3809,12 +3939,31 @@
         const touch = e.touches[0];
         const tile = getTileFromPoint(touch.clientX, touch.clientY);
         state.hoveredTile = tile;
+        if (state.pendingAction) {
+          closeBuildConfirm();
+          return;
+        }
         if (tile) {
           interactWithTile(tile.r, tile.c);
         }
       },
       { passive: false }
     );
+  }
+
+  if (confirmBuildBtn) {
+    confirmBuildBtn.addEventListener("click", () => {
+      if (!state.pendingAction) return;
+      const { r, c, tool } = state.pendingAction;
+      closeBuildConfirm();
+      executeBuildAction(r, c, tool);
+    });
+  }
+
+  if (cancelBuildBtn) {
+    cancelBuildBtn.addEventListener("click", () => {
+      closeBuildConfirm();
+    });
   }
 
   for (const btn of toolButtons) {
@@ -3885,9 +4034,13 @@
     else if (e.key === "3") selectTool("bbq");
     else if (e.key === "4") selectTool("path");
     else if (e.key === "5" || e.key === "Backspace") selectTool("demolish");
-    else if (e.key === "Escape" && isPlantType(state.selectedTool)) {
-      selectTool(null);
-      showToast("Keluar dari mode tanam.");
+    else if (e.key === "Escape") {
+      if (state.pendingAction) {
+        closeBuildConfirm();
+      } else if (isPlantType(state.selectedTool)) {
+        selectTool(null);
+        showToast("Keluar dari mode tanam.");
+      }
     }
     else if (e.key === "+" || e.key === "=") zoomByFactor(1.2);
     else if (e.key === "-" || e.key === "_") zoomByFactor(1 / 1.2);
@@ -3898,10 +4051,16 @@
     }
   });
 
-  window.addEventListener("resize", resizeCanvas);
-  window.addEventListener("orientationchange", () => setTimeout(resizeCanvas, 80));
+  const handleViewportResize = () => {
+    resizeCanvas();
+    if (state.pendingAction) {
+      positionBuildConfirmPanel();
+    }
+  };
+  window.addEventListener("resize", handleViewportResize);
+  window.addEventListener("orientationchange", () => setTimeout(handleViewportResize, 80));
   if (window.visualViewport) {
-    window.visualViewport.addEventListener("resize", resizeCanvas);
+    window.visualViewport.addEventListener("resize", handleViewportResize);
   }
 
   function syncEconomyUI() {
