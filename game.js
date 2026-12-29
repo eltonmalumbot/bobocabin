@@ -67,6 +67,16 @@
     rainGuestSpawnMultiplier: 0.5, // Laju kedatangan tamu 50% saat hujan
   };
 
+  const RENDER = {
+    maxPixelRatio: 2,
+    shadowMapSize: 2048,
+    fallbackPixelRatio: 1.5,
+    fallbackShadowMapSize: 1024,
+    toneMappingExposure: 1.0,
+    lowFpsThreshold: 30,
+    lowFpsWindowSec: 2.5,
+  };
+
   function rollDailyWeather() {
     const total = WEATHER.sunnyChance + WEATHER.rainChance;
     const threshold = total > 0 ? WEATHER.sunnyChance / total : 0.7;
@@ -380,6 +390,11 @@
     targetZoom: 1,
     minZoom: 0.65,
     maxZoom: 2.4,
+    activeMaxPixelRatio: RENDER.maxPixelRatio,
+    activeShadowMapSize: RENDER.shadowMapSize,
+    qualityTier: "hd", // "hd" -> "balanced" (dpr 1.5) -> "lite" (shadow 1024)
+    perfAccumTime: 0,
+    perfFrameCount: 0,
   };
 
   const balanceEl = document.getElementById("balanceValue");
@@ -652,7 +667,7 @@
     const vv = window.visualViewport;
     const width = Math.round(vv ? vv.width : window.innerWidth);
     const height = Math.round(vv ? vv.height : window.innerHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, threeState.activeMaxPixelRatio);
 
     state.viewport.width = width;
     state.viewport.height = height;
@@ -4124,6 +4139,7 @@
         canvas,
         antialias: true,
         alpha: false,
+        powerPreference: "high-performance",
       });
     } catch (err1) {
       try {
@@ -4139,9 +4155,16 @@
       }
     }
 
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, threeState.activeMaxPixelRatio));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.outputEncoding = THREE.sRGBEncoding;
+    if ("outputColorSpace" in renderer && THREE.SRGBColorSpace) {
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+    } else if ("outputEncoding" in renderer && THREE.sRGBEncoding) {
+      renderer.outputEncoding = THREE.sRGBEncoding;
+    }
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = RENDER.toneMappingExposure;
 
     canvas.addEventListener("webglcontextlost", (e) => {
       e.preventDefault();
@@ -4150,13 +4173,13 @@
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x162b1f);
-    scene.fog = new THREE.FogExp2(0x1a3224, 0.014);
+    scene.fog = new THREE.FogExp2(0x1a3224, 0.013);
 
     // Kamera Ortografis Isometrik
     const width = window.innerWidth;
     const height = window.innerHeight;
     const aspect = width / Math.max(1, height);
-    const frustumSize = width < 720 ? 16.5 : 13.8;
+    const frustumSize = Math.max(13.8, 15.6 / Math.max(0.35, aspect));
     const camera = new THREE.OrthographicCamera(
       (-frustumSize * aspect) / 2,
       (frustumSize * aspect) / 2,
@@ -4168,30 +4191,33 @@
     camera.position.set(16, 16, 16);
     camera.lookAt(0, 0, 0);
 
-    // Cahaya Ambient, Hemisphere, dan Directional dengan Bayangan
-    const ambientLight = new THREE.AmbientLight(0xd9ebd9, 0.58);
+    // Cahaya Ambient, Hemisphere, dan Directional dengan kontras lembut & bayangan HD
+    const ambientLight = new THREE.AmbientLight(0xd9ebd9, 0.52);
     scene.add(ambientLight);
 
-    const hemiLight = new THREE.HemisphereLight(0xe4f3e4, 0x283b2a, 0.28);
+    const hemiLight = new THREE.HemisphereLight(0xe4f3e4, 0x2c4230, 0.38);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfff1cc, 1.05);
-    dirLight.position.set(12, 22, 8);
+    const dirLight = new THREE.DirectionalLight(0xfff2d6, 0.95);
+    dirLight.position.set(12, 22, 9);
+    dirLight.target.position.set(0, 0, 0.8);
     dirLight.castShadow = true;
-    dirLight.shadow.mapSize.set(2048, 2048);
-    dirLight.shadow.camera.left = -14;
-    dirLight.shadow.camera.right = 14;
-    dirLight.shadow.camera.top = 14;
-    dirLight.shadow.camera.bottom = -14;
-    dirLight.shadow.camera.near = 1;
-    dirLight.shadow.camera.far = 52;
-    dirLight.shadow.bias = -0.0005;
+    dirLight.shadow.mapSize.set(threeState.activeShadowMapSize, threeState.activeShadowMapSize);
+    dirLight.shadow.camera.left = -13.5;
+    dirLight.shadow.camera.right = 13.5;
+    dirLight.shadow.camera.top = 13.5;
+    dirLight.shadow.camera.bottom = -13.5;
+    dirLight.shadow.camera.near = 4;
+    dirLight.shadow.camera.far = 48;
+    dirLight.shadow.bias = -0.0004;
+    dirLight.shadow.normalBias = 0.025;
     scene.add(dirLight);
+    scene.add(dirLight.target);
 
-    // 1. Lantai Tanah Hutan Pinus (satu mesh utama)
+    // 1. Lantai Tanah Hutan Pinus (MeshStandardMaterial roughness sedang)
     const groundMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(56, 56),
-      new THREE.MeshStandardMaterial({ color: 0x1e3828, roughness: 0.96 })
+      new THREE.MeshStandardMaterial({ color: 0x1e3828, roughness: 0.82, metalness: 0.02 })
     );
     groundMesh.rotation.x = -Math.PI / 2;
     groundMesh.position.y = -0.02;
@@ -4201,7 +4227,7 @@
     // Bingkai tanah di sekitar grid 10x10
     const clearingMesh = new THREE.Mesh(
       new THREE.BoxGeometry(GRID_SIZE + 0.65, 0.05, GRID_SIZE + 0.65),
-      new THREE.MeshStandardMaterial({ color: 0x523a29, roughness: 0.95 })
+      new THREE.MeshStandardMaterial({ color: 0x523a29, roughness: 0.8, metalness: 0.02 })
     );
     clearingMesh.position.y = -0.01;
     clearingMesh.receiveShadow = true;
@@ -4210,7 +4236,7 @@
     // Jalan masuk tanah dari sisi +Z menuju area grid
     const entranceMesh = new THREE.Mesh(
       new THREE.BoxGeometry(1.5, 0.04, 14),
-      new THREE.MeshStandardMaterial({ color: 0x624734, roughness: 0.95 })
+      new THREE.MeshStandardMaterial({ color: 0x624734, roughness: 0.8, metalness: 0.02 })
     );
     entranceMesh.position.set(0, -0.005, GRID_SIZE / 2 + 7);
     entranceMesh.receiveShadow = true;
@@ -4258,15 +4284,15 @@
     }
     scene.add(parkingGroup);
 
-    // 2. Grid 10x10 sebagai mesh sederhana
+    // 2. Grid 10x10 sebagai mesh sederhana (MeshStandardMaterial roughness sedang)
     const tileGeo = new THREE.BoxGeometry(0.96, 0.06, 0.96);
     const dirtMats = [
-      new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.95 }),
-      new THREE.MeshStandardMaterial({ color: 0x624734, roughness: 0.95 }),
+      new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.78, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ color: 0x624734, roughness: 0.78, metalness: 0.02 }),
     ];
     const grassMats = [
-      new THREE.MeshStandardMaterial({ color: 0x2f533a, roughness: 0.94 }),
-      new THREE.MeshStandardMaterial({ color: 0x2a4b34, roughness: 0.94 }),
+      new THREE.MeshStandardMaterial({ color: 0x2f533a, roughness: 0.78, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ color: 0x2a4b34, roughness: 0.78, metalness: 0.02 }),
     ];
 
     const gridGroup = new THREE.Group();
@@ -4825,12 +4851,12 @@
   }
 
   function updateAtmosphere3D(nightFactor) {
-    // Transisi halus cahaya siang <-> malam & warna kabut hutan pinus (+ efek mendung saat hujan)
+    // Transisi halus cahaya siang <-> malam dengan kontras lembut (+ efek mendung saat hujan)
     const isRain = state.weather === "rain";
-    const rainDim = isRain ? 0.78 : 1;
-    threeState.dirLight.intensity = 1.05 * (1 - nightFactor * 0.72) * rainDim;
-    threeState.ambientLight.intensity = 0.58 * (1 - nightFactor * 0.52) * (isRain ? 0.92 : 1);
-    threeState.hemiLight.intensity = 0.28 * (1 - nightFactor * 0.55);
+    const rainDim = isRain ? 0.8 : 1;
+    threeState.dirLight.intensity = 0.95 * (1 - nightFactor * 0.72) * rainDim;
+    threeState.ambientLight.intensity = 0.52 * (1 - nightFactor * 0.5) * (isRain ? 0.92 : 1);
+    threeState.hemiLight.intensity = 0.38 * (1 - nightFactor * 0.52);
 
     const dayBg = new THREE.Color(isRain ? 0x16262b : 0x162b1f);
     const nightBg = new THREE.Color(0x0a141d);
@@ -5053,8 +5079,49 @@
     }
   }
 
+  function monitorRenderPerformance(dt) {
+    if (!threeState.initialized || threeState.qualityTier === "lite") return;
+    const isMobileLike =
+      window.innerWidth <= 900 ||
+      ("ontouchstart" in window) ||
+      (navigator.maxTouchPoints && navigator.maxTouchPoints > 0);
+    if (!isMobileLike) return;
+
+    threeState.perfAccumTime += dt;
+    threeState.perfFrameCount += 1;
+    if (threeState.perfAccumTime < RENDER.lowFpsWindowSec) return;
+
+    const avgFps = threeState.perfFrameCount / threeState.perfAccumTime;
+    threeState.perfAccumTime = 0;
+    threeState.perfFrameCount = 0;
+
+    if (avgFps >= RENDER.lowFpsThreshold) return;
+
+    if (threeState.qualityTier === "hd") {
+      threeState.qualityTier = "balanced";
+      threeState.activeMaxPixelRatio = RENDER.fallbackPixelRatio;
+      resizeCanvas();
+    } else if (threeState.qualityTier === "balanced") {
+      threeState.qualityTier = "lite";
+      threeState.activeShadowMapSize = RENDER.fallbackShadowMapSize;
+      if (threeState.dirLight && threeState.dirLight.shadow) {
+        threeState.dirLight.shadow.mapSize.set(
+          RENDER.fallbackShadowMapSize,
+          RENDER.fallbackShadowMapSize
+        );
+        if (threeState.dirLight.shadow.map) {
+          threeState.dirLight.shadow.map.dispose();
+          threeState.dirLight.shadow.map = null;
+        }
+        threeState.dirLight.shadow.needsUpdate = true;
+      }
+    }
+  }
+
   function draw(dt) {
     if (!threeState.initialized) return;
+
+    monitorRenderPerformance(dt);
 
     // Interpolasi zoom kamera ortografis agar zoom in/out terasa halus
     if (threeState.camera && Math.abs(threeState.camera.zoom - threeState.targetZoom) > 0.0005) {
