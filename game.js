@@ -397,6 +397,8 @@
   const nextDayBtn = document.getElementById("nextDayBtn");
   const newGameBtn = document.getElementById("newGameBtn");
   const loadGameBtn = document.getElementById("loadGameBtn");
+  const saveGameBtn = document.getElementById("saveGameBtn");
+  const loadInfoBtn = document.getElementById("loadInfoBtn");
   const staffPanelEl = document.getElementById("staffPanel");
   const staffToggleBtn = document.getElementById("staffToggleBtn");
   const staffCountEl = document.getElementById("staffCountValue");
@@ -1286,13 +1288,16 @@
   }
 
   function updateSaveButtons() {
-    if (!loadGameBtn) return;
     const saved = hasSavedProgress();
-    loadGameBtn.classList.toggle("has-save", saved);
-    loadGameBtn.classList.toggle("no-save", !saved);
-    loadGameBtn.title = saved
+    const title = saved
       ? "Muat progres terakhir dari localStorage"
       : "Belum ada progres tersimpan di localStorage";
+    for (const btn of [loadGameBtn, loadInfoBtn]) {
+      if (!btn) continue;
+      btn.classList.toggle("has-save", saved);
+      btn.classList.toggle("no-save", !saved);
+      btn.title = title;
+    }
   }
 
   function saveProgress() {
@@ -1327,6 +1332,8 @@
                   assignedServiceStaffId: cell.assignedServiceStaffId ?? null,
                   assignedTechId: cell.assignedTechId ?? null,
                   roomServiceDelivered: Boolean(cell.roomServiceDelivered),
+                  foodPending: Boolean(cell.foodPending),
+                  foodServed: Boolean(cell.foodServed),
                   stayProgress: cell.stayProgress || 0,
                   cleanProgress: cell.cleanProgress || 0,
                   repairProgress: cell.repairProgress || 0,
@@ -1377,6 +1384,13 @@
           id: g.id,
           state: g.state,
           cabin: g.cabin ? { r: g.cabin.r, c: g.cabin.c } : null,
+          parkingSlot: g.parkingSlot ?? null,
+          parkingProgress: g.parkingProgress || 0,
+          parkTimer: g.parkTimer || 0,
+          parkingWaitTimer: g.parkingWaitTimer || 0,
+          carFromX: g.carFromX,
+          carFromZ: g.carFromZ,
+          carColor: g.carColor,
           stayDuration: g.stayDuration,
           stayTimer: g.stayTimer,
           waitTimer: g.waitTimer,
@@ -1392,8 +1406,10 @@
 
       window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
       updateSaveButtons();
+      return true;
     } catch {
       // Abaikan jika localStorage tidak tersedia
+      return false;
     }
   }
 
@@ -1474,6 +1490,8 @@
               assignedServiceStaffId: savedCell.assignedServiceStaffId ?? null,
               assignedTechId: savedCell.assignedTechId ?? null,
               roomServiceDelivered: Boolean(savedCell.roomServiceDelivered),
+              foodPending: Boolean(savedCell.foodPending),
+              foodServed: Boolean(savedCell.foodServed),
               stayProgress: savedCell.stayProgress || 0,
               cleanProgress: savedCell.cleanProgress || 0,
               repairProgress: savedCell.repairProgress || 0,
@@ -5216,6 +5234,22 @@
   loadGameBtn.addEventListener("click", () => {
     loadProgress();
   });
+
+  if (saveGameBtn) {
+    saveGameBtn.addEventListener("click", () => {
+      if (saveProgress()) {
+        showToast("Tersimpan");
+      } else {
+        showToast("Gagal menyimpan ke localStorage.", true);
+      }
+    });
+  }
+
+  if (loadInfoBtn) {
+    loadInfoBtn.addEventListener("click", () => {
+      loadProgress();
+    });
+  }
 
   for (const btn of hireRoleButtons) {
     btn.addEventListener("click", () => {

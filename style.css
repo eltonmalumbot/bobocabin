@@ -325,6 +325,52 @@ body {
   transition: width 0.1s linear;
 }
 
+.info-save-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.info-save-btn {
+  flex: 1;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--mist-white);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+  touch-action: manipulation;
+}
+
+.info-save-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(244, 201, 93, 0.4);
+}
+
+.info-save-btn:active {
+  transform: scale(0.97);
+}
+
+.info-save-btn.save-primary {
+  background: rgba(244, 201, 93, 0.18);
+  border-color: rgba(244, 201, 93, 0.45);
+  color: var(--warm-yellow);
+}
+
+.info-save-btn.save-primary:hover {
+  background: rgba(244, 201, 93, 0.28);
+}
+
+.info-save-btn.no-save {
+  opacity: 0.6;
+}
+
 /* HUD Pojok Kanan Atas: Kontrol Waktu & Panel Housekeeping */
 .hud-right-stack {
   position: fixed;
