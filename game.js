@@ -53,6 +53,12 @@
       bonus: 15,
       chefSpeed: 88,
     },
+    plant: {
+      maxHealth: 3,
+      wiltPerDay: 1,
+      wiltedThreshold: 2,
+      careSeconds: 3.0,
+    },
   };
 
   const WEATHER = {
@@ -1331,9 +1337,17 @@
                   assignedStaffId: cell.assignedStaffId ?? null,
                   assignedServiceStaffId: cell.assignedServiceStaffId ?? null,
                   assignedTechId: cell.assignedTechId ?? null,
+                  assignedGardenerId: cell.assignedGardenerId ?? null,
                   roomServiceDelivered: Boolean(cell.roomServiceDelivered),
                   foodPending: Boolean(cell.foodPending),
                   foodServed: Boolean(cell.foodServed),
+                  health:
+                    typeof cell.health === "number"
+                      ? cell.health
+                      : isPlantType(cell.type)
+                        ? ECONOMY.plant.maxHealth
+                        : null,
+                  plantStatus: isPlantType(cell.type) ? getPlantHealthStatus(cell) : null,
                   stayProgress: cell.stayProgress || 0,
                   cleanProgress: cell.cleanProgress || 0,
                   repairProgress: cell.repairProgress || 0,
@@ -1489,9 +1503,24 @@
               assignedStaffId: savedCell.assignedStaffId ?? null,
               assignedServiceStaffId: savedCell.assignedServiceStaffId ?? null,
               assignedTechId: savedCell.assignedTechId ?? null,
+              assignedGardenerId: savedCell.assignedGardenerId ?? null,
               roomServiceDelivered: Boolean(savedCell.roomServiceDelivered),
               foodPending: Boolean(savedCell.foodPending),
               foodServed: Boolean(savedCell.foodServed),
+              health:
+                typeof savedCell.health === "number"
+                  ? savedCell.health
+                  : isPlantType(savedCell.type)
+                    ? ECONOMY.plant.maxHealth
+                    : null,
+              plantStatus: isPlantType(savedCell.type)
+                ? savedCell.plantStatus ||
+                  ((typeof savedCell.health === "number"
+                    ? savedCell.health
+                    : ECONOMY.plant.maxHealth) <= ECONOMY.plant.wiltedThreshold
+                    ? "layu"
+                    : "sehat")
+                : null,
               stayProgress: savedCell.stayProgress || 0,
               cleanProgress: savedCell.cleanProgress || 0,
               repairProgress: savedCell.repairProgress || 0,
@@ -1582,6 +1611,48 @@
 
   function isPlantType(type) {
     return Boolean(type && BUILDINGS[type] && BUILDINGS[type].isPlant);
+  }
+
+  function isPlantWilted(cell) {
+    if (!cell || !isPlantType(cell.type)) return false;
+    const hp = typeof cell.health === "number" ? cell.health : ECONOMY.plant.maxHealth;
+    return hp <= ECONOMY.plant.wiltedThreshold;
+  }
+
+  function getPlantHealthStatus(cell) {
+    return isPlantWilted(cell) ? "layu" : "sehat";
+  }
+
+  function wiltPlantsDaily() {
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (!cell || !isPlantType(cell.type)) continue;
+        const currentHp =
+          typeof cell.health === "number" ? cell.health : ECONOMY.plant.maxHealth;
+        cell.health = Math.max(0, currentHp - ECONOMY.plant.wiltPerDay);
+        cell.plantStatus = getPlantHealthStatus(cell);
+      }
+    }
+  }
+
+  function findWiltedPlant(fromX, fromY) {
+    let best = null;
+    let bestDist = Infinity;
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (!cell || !isPlantType(cell.type)) continue;
+        if (!isPlantWilted(cell) || cell.assignedGardenerId !== null) continue;
+        const pos = tileToPixelCenter(r, c);
+        const dist = Math.hypot(pos.x - fromX, pos.y - fromY);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = { r, c, cell, pos };
+        }
+      }
+    }
+    return best;
   }
 
   function getCabinPlantBonuses(r, c) {
@@ -1751,6 +1822,7 @@
     state.day += 1;
     state.dayProgress = 0;
     state.weather = rollDailyWeather();
+    wiltPlantsDaily();
     state.dayIncome = 0;
     state.dayProfit = 0;
     updateHUD();
@@ -1952,7 +2024,12 @@
       assignedStaffId: null,
       assignedServiceStaffId: null,
       assignedTechId: null,
+      assignedGardenerId: null,
       roomServiceDelivered: false,
+      foodPending: false,
+      foodServed: false,
+      health: def.isPlant ? ECONOMY.plant.maxHealth : null,
+      plantStatus: def.isPlant ? "sehat" : null,
       stayProgress: 0,
       cleanProgress: 0,
       repairProgress: 0,
@@ -2160,10 +2237,16 @@
       }
     } else if (cell.type === "pine") {
       const nearbyCabins = countAdjacentCabins(r, c);
+      const hp = typeof cell.health === "number" ? cell.health : ECONOMY.plant.maxHealth;
+      const wilted = isPlantWilted(cell);
+      html += `Kondisi: <strong style="color:${wilted ? "#e6a95c" : "#8ce99a"}">${wilted ? "Layu (Butuh Gardener)" : "Sehat"} (${hp}/${ECONOMY.plant.maxHealth})</strong><br/>`;
       html += `${def.description}<br/>`;
       html += `<span style="color:#8ce99a">Kabin sekitar: ${nearbyCabins} (+${PINE_BONUS_PER_CABIN}/hari per kabin)</span>`;
     } else if (cell.type === "flower") {
       const nearbyCabins = countAdjacentCabins(r, c);
+      const hp = typeof cell.health === "number" ? cell.health : ECONOMY.plant.maxHealth;
+      const wilted = isPlantWilted(cell);
+      html += `Kondisi: <strong style="color:${wilted ? "#e6a95c" : "#8ce99a"}">${wilted ? "Layu (Butuh Gardener)" : "Sehat"} (${hp}/${ECONOMY.plant.maxHealth})</strong><br/>`;
       html += `${def.description}<br/>`;
       html += `<span style="color:#ffb3ba">Kabin sekitar: ${nearbyCabins} (+${FLOWER_BONUS_PER_CABIN}/tamu per kabin)</span>`;
     } else {
@@ -2663,20 +2746,49 @@
       }
 
       // ---------------------------------------------------------------------
-      // ROLE 4: GARDENER (merawat area luar & taman hutan pinus)
+      // ROLE 4: GARDENER (merawat tanaman layu & taman hutan pinus)
       // ---------------------------------------------------------------------
       if (s.role === "gardener") {
         if (s.state === "idle") {
-          s.idleCooldown -= scaledDt;
-          if (s.idleCooldown <= 0) {
-            const spot = getOutdoorGardenPoint();
-            s.targetX = spot.x;
-            s.targetY = spot.y;
+          const wilted = findWiltedPlant(s.x, s.y);
+          if (wilted) {
+            wilted.cell.assignedGardenerId = s.id;
+            s.cabin = { r: wilted.r, c: wilted.c };
+            s.targetX = wilted.pos.x;
+            s.targetY = wilted.pos.y;
             s.state = "moving";
-            s.statusLabel = "Menuju Taman";
+            s.statusLabel = "Menuju Tanaman";
             statusChanged = true;
+          } else {
+            s.idleCooldown -= scaledDt;
+            if (s.idleCooldown <= 0) {
+              const spot = getOutdoorGardenPoint();
+              s.cabin = null;
+              s.targetX = spot.x;
+              s.targetY = spot.y;
+              s.state = "moving";
+              s.statusLabel = "Menuju Taman";
+              statusChanged = true;
+            }
           }
         } else if (s.state === "moving") {
+          if (s.cabin) {
+            const plantCell = state.grid[s.cabin.r] ? state.grid[s.cabin.r][s.cabin.c] : null;
+            if (!plantCell || !isPlantType(plantCell.type) || !isPlantWilted(plantCell)) {
+              if (plantCell && plantCell.assignedGardenerId === s.id) {
+                plantCell.assignedGardenerId = null;
+              }
+              s.cabin = null;
+              s.state = "idle";
+              s.statusLabel = "Siaga";
+              statusChanged = true;
+              continue;
+            }
+            const pos = tileToPixelCenter(s.cabin.r, s.cabin.c);
+            s.targetX = pos.x;
+            s.targetY = pos.y;
+          }
+
           const dx = s.targetX - s.x;
           const dy = s.targetY - s.y;
           const dist = Math.hypot(dx, dy);
@@ -2684,9 +2796,10 @@
             s.x = s.targetX;
             s.y = s.targetY;
             s.state = "working";
-            s.statusLabel = "Merawat Area";
-            s.workDuration = GARDENER_DURATION_SEC;
-            s.workTimer = GARDENER_DURATION_SEC;
+            s.statusLabel = s.cabin ? "Merawat Tanaman" : "Merawat Area";
+            const dur = s.cabin ? ECONOMY.plant.careSeconds : GARDENER_DURATION_SEC;
+            s.workDuration = dur;
+            s.workTimer = dur;
             statusChanged = true;
           } else {
             const step = Math.min(dist, s.speed * scaledDt);
@@ -2696,22 +2809,51 @@
           }
         } else if (s.state === "working") {
           anyWorking = true;
+          if (s.cabin) {
+            const plantCell = state.grid[s.cabin.r] ? state.grid[s.cabin.r][s.cabin.c] : null;
+            if (!plantCell || !isPlantType(plantCell.type)) {
+              s.cabin = null;
+              s.state = "idle";
+              s.statusLabel = "Siaga";
+              s.workTimer = 0;
+              statusChanged = true;
+              continue;
+            }
+          }
+
           s.workTimer -= scaledDt;
           if (s.workTimer <= 0) {
-            state.balance += GARDENER_BONUS;
-            state.profit += GARDENER_BONUS;
-            state.dayIncome += GARDENER_BONUS;
-            state.dayProfit += GARDENER_BONUS;
+            if (s.cabin) {
+              const plantCell = state.grid[s.cabin.r][s.cabin.c];
+              if (plantCell && isPlantType(plantCell.type)) {
+                plantCell.health = ECONOMY.plant.maxHealth;
+                plantCell.plantStatus = "sehat";
+                plantCell.assignedGardenerId = null;
+                addFloatingText(s.x, s.y - 12, "Tanaman Sehat!", "#74c69d");
+              }
+              s.cabin = null;
+              s.state = "idle";
+              s.statusLabel = "Siaga";
+              s.workTimer = 0;
+              s.idleCooldown = 0.6;
+              statusChanged = true;
+              updateHUD();
+            } else {
+              state.balance += GARDENER_BONUS;
+              state.profit += GARDENER_BONUS;
+              state.dayIncome += GARDENER_BONUS;
+              state.dayProfit += GARDENER_BONUS;
 
-            addFloatingText(s.x, s.y - 12, `Area Rapi +${GARDENER_BONUS}`, "#74c69d");
+              addFloatingText(s.x, s.y - 12, `Area Rapi +${GARDENER_BONUS}`, "#74c69d");
 
-            s.state = "idle";
-            s.statusLabel = "Siaga";
-            s.workTimer = 0;
-            s.idleCooldown = 1.6;
-            statusChanged = true;
-            updateHUD();
-            checkWinLose();
+              s.state = "idle";
+              s.statusLabel = "Siaga";
+              s.workTimer = 0;
+              s.idleCooldown = 1.6;
+              statusChanged = true;
+              updateHUD();
+              checkWinLose();
+            }
           }
         }
         continue;
@@ -3775,25 +3917,41 @@
       group.add(trunk);
 
       const layers = [
-        { r: 0.34, h: 0.42, y: 0.42, color: 0x153522 },
-        { r: 0.27, h: 0.38, y: 0.68, color: 0x1d472e },
-        { r: 0.19, h: 0.34, y: 0.91, color: 0x26593a },
+        { r: 0.34, h: 0.42, y: 0.42, color: 0x153522, wiltedColor: 0x6f683d },
+        { r: 0.27, h: 0.38, y: 0.68, color: 0x1d472e, wiltedColor: 0x827848 },
+        { r: 0.19, h: 0.34, y: 0.91, color: 0x26593a, wiltedColor: 0x948752 },
       ];
+      const foliageMats = [];
       for (const l of layers) {
-        const cone = new THREE.Mesh(
-          new THREE.ConeGeometry(l.r, l.h, 6),
-          new THREE.MeshStandardMaterial({
-            color: l.color,
-            roughness: 0.9,
-            flatShading: true,
-          })
-        );
+        const mat = new THREE.MeshStandardMaterial({
+          color: l.color,
+          roughness: 0.9,
+          flatShading: true,
+        });
+        foliageMats.push({ mat, healthy: l.color, wilted: l.wiltedColor });
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(l.r, l.h, 6), mat);
         cone.position.y = l.y;
         cone.castShadow = true;
         cone.receiveShadow = true;
         group.add(cone);
       }
-      group.userData = { kind: "pine" };
+
+      // Ikon kecil tanaman layu (tetes air / peringatan oranye-cokelat di atas pohon)
+      const wiltBadge = new THREE.Mesh(
+        new THREE.ConeGeometry(0.085, 0.18, 8),
+        new THREE.MeshStandardMaterial({
+          color: 0xe6a95c,
+          emissive: 0xd97706,
+          emissiveIntensity: 0.5,
+          roughness: 0.35,
+        })
+      );
+      const wiltBaseY = 1.24;
+      wiltBadge.position.set(0, wiltBaseY, 0);
+      wiltBadge.visible = false;
+      group.add(wiltBadge);
+
+      group.userData = { kind: "pine", foliageMats, wiltBadge, wiltBaseY };
     } else if (type === "flower") {
       // Rumpun bunga merah: beberapa batang tipis hijau dengan kelopak merah kecil
       const stemMat = new THREE.MeshStandardMaterial({ color: 0x3b8c4a, roughness: 0.85 });
@@ -3837,7 +3995,23 @@
         stemGroup.add(center);
       }
       group.add(stemGroup);
-      group.userData = { kind: "flower", stemGroup };
+
+      // Ikon kecil bunga layu di atas rumpun bunga
+      const wiltBadge = new THREE.Mesh(
+        new THREE.ConeGeometry(0.075, 0.16, 8),
+        new THREE.MeshStandardMaterial({
+          color: 0xe6a95c,
+          emissive: 0xd97706,
+          emissiveIntensity: 0.5,
+          roughness: 0.35,
+        })
+      );
+      const wiltBaseY = 0.52;
+      wiltBadge.position.set(0, wiltBaseY, 0);
+      wiltBadge.visible = false;
+      group.add(wiltBadge);
+
+      group.userData = { kind: "flower", stemGroup, stemMat, petalMat, centerMat, wiltBadge, wiltBaseY };
     }
 
     return group;
@@ -4394,8 +4568,37 @@
           const flicker = 1 + Math.sin(state.elapsedTime * 11 + r * 3 + c) * 0.16;
           ud.flame.scale.set(1, flicker, 1);
           ud.fireLight.intensity = (0.75 + nightFactor * 0.9) * flicker;
+        } else if (ud && ud.kind === "pine") {
+          const wilted = isPlantWilted(cell);
+          if (ud.foliageMats) {
+            for (const f of ud.foliageMats) {
+              f.mat.color.setHex(wilted ? f.wilted : f.healthy);
+            }
+          }
+          if (ud.wiltBadge) {
+            ud.wiltBadge.visible = wilted;
+            if (wilted) {
+              ud.wiltBadge.position.y =
+                ud.wiltBaseY + Math.sin(state.elapsedTime * 4 + r + c) * 0.04;
+              ud.wiltBadge.rotation.y = state.elapsedTime * 1.6;
+            }
+          }
         } else if (ud && ud.kind === "flower" && ud.stemGroup) {
-          ud.stemGroup.rotation.z = Math.sin(state.elapsedTime * 2.4 + r * 1.7 + c) * 0.05;
+          const wilted = isPlantWilted(cell);
+          ud.stemGroup.rotation.z =
+            Math.sin(state.elapsedTime * 2.4 + r * 1.7 + c) * (wilted ? 0.02 : 0.05);
+          ud.stemGroup.scale.y = wilted ? 0.82 : 1;
+          if (ud.stemMat) ud.stemMat.color.setHex(wilted ? 0x7b7848 : 0x3b8c4a);
+          if (ud.petalMat) ud.petalMat.color.setHex(wilted ? 0xa56c6c : 0xe63946);
+          if (ud.centerMat) ud.centerMat.color.setHex(wilted ? 0xb59b59 : 0xffd95a);
+          if (ud.wiltBadge) {
+            ud.wiltBadge.visible = wilted;
+            if (wilted) {
+              ud.wiltBadge.position.y =
+                ud.wiltBaseY + Math.sin(state.elapsedTime * 4 + r + c) * 0.035;
+              ud.wiltBadge.rotation.y = state.elapsedTime * 1.6;
+            }
+          }
         }
       }
     }
