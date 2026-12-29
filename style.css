@@ -841,6 +841,18 @@ body {
   );
 }
 
+.swatch-kitchen {
+  background: linear-gradient(180deg, #c8553d 0 46%, #e6d2b5 46% 100%);
+}
+
+.swatch-reception {
+  background: linear-gradient(180deg, #275470 0 45%, #d8e4ee 45% 100%);
+}
+
+.swatch-toilet {
+  background: linear-gradient(180deg, #2a8c7a 0 44%, #daf0e8 44% 100%);
+}
+
 .swatch-demolish {
   background: linear-gradient(135deg, #d96b52, #8c3424);
 }

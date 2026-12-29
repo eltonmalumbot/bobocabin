@@ -24,6 +24,9 @@
       campfire: { cost: 60, bonusPerHour: 5, maxBonusPerCabin: 30 },
       bbq: { cost: 120, bonusPerHour: 10, maxBonusPerCabin: 60 },
       path: { cost: 40, bonusPerHour: 3, maxBonusPerCabin: 18 },
+      kitchen: { cost: 400, bonusPerHour: 5, maxBonusPerHour: 15 },
+      reception: { cost: 300, checkInSpeedBonus: 0.35, spawnRateBonus: 0.15 },
+      toilet: { cost: 200, bonusPerHour: 3, maxBonusPerCabin: 18 },
     },
     plants: {
       pine: { cost: 5, bonusPerCabin: 2, maxBonusPerCabin: 6 },
@@ -194,6 +197,40 @@
       orthogonalOnly: true,
       isCabin: false,
       description: `Jalan kayu rapi (+${ECONOMY.facilities.path.bonusPerHour}/jam · +${ECONOMY.facilities.path.bonusPerHour * ECONOMY.effectiveBonusHoursPerDay}/hr untuk kabin bersebelahan).`,
+    },
+    kitchen: {
+      id: "kitchen",
+      name: "Dapur",
+      cost: ECONOMY.facilities.kitchen.cost,
+      baseIncome: 0,
+      upkeep: 0,
+      capacity: 0,
+      bonusPerHour: ECONOMY.facilities.kitchen.bonusPerHour,
+      isCabin: false,
+      description: `Bonus pendapatan +${ECONOMY.facilities.kitchen.bonusPerHour}/jam ke semua kabin yang sedang ditempati tamu (maks. +${ECONOMY.facilities.kitchen.maxBonusPerHour}/jam).`,
+    },
+    reception: {
+      id: "reception",
+      name: "Resepsionis",
+      cost: ECONOMY.facilities.reception.cost,
+      baseIncome: 0,
+      upkeep: 0,
+      capacity: 0,
+      isCabin: false,
+      description: `Mempercepat check-in tamu (+${Math.round(ECONOMY.facilities.reception.checkInSpeedBonus * 100)}% kecepatan check-in).`,
+    },
+    toilet: {
+      id: "toilet",
+      name: "Toilet Umum",
+      cost: ECONOMY.facilities.toilet.cost,
+      baseIncome: 0,
+      upkeep: 0,
+      capacity: 0,
+      bonusPerHour: ECONOMY.facilities.toilet.bonusPerHour,
+      bonusPerCabin: ECONOMY.facilities.toilet.bonusPerHour * ECONOMY.effectiveBonusHoursPerDay,
+      maxBonusPerCabin: ECONOMY.facilities.toilet.maxBonusPerCabin,
+      isCabin: false,
+      description: `Menambah kepuasan tamu (+${ECONOMY.facilities.toilet.bonusPerHour}/jam · +${ECONOMY.facilities.toilet.bonusPerHour * ECONOMY.effectiveBonusHoursPerDay}/hr untuk kabin terdekat).`,
     },
     pine: {
       id: "pine",
@@ -1438,6 +1475,7 @@
     let campfireBonus = 0;
     let bbqBonus = 0;
     let pathBonus = 0;
+    let toiletBonus = 0;
     const neighbors = getNeighbors(r, c, true);
     for (const n of neighbors) {
       if (!n.cell) continue;
@@ -1450,11 +1488,13 @@
       if (n.cell.type === "campfire") campfireBonus += nDef.bonusPerCabin;
       else if (n.cell.type === "bbq") bbqBonus += nDef.bonusPerCabin;
       else if (n.cell.type === "path") pathBonus += nDef.bonusPerCabin;
+      else if (n.cell.type === "toilet") toiletBonus += nDef.bonusPerCabin;
     }
     campfireBonus = Math.min(ECONOMY.facilities.campfire.maxBonusPerCabin, campfireBonus);
     bbqBonus = Math.min(ECONOMY.facilities.bbq.maxBonusPerCabin, bbqBonus);
     pathBonus = Math.min(ECONOMY.facilities.path.maxBonusPerCabin, pathBonus);
-    return campfireBonus + bbqBonus + pathBonus;
+    toiletBonus = Math.min(ECONOMY.facilities.toilet.maxBonusPerCabin, toiletBonus);
+    return campfireBonus + bbqBonus + pathBonus + toiletBonus;
   }
 
   function getTotalDailyFacilityBonus() {
@@ -1470,15 +1510,27 @@
     return total;
   }
 
-  function countCabins() {
+  function countBuildingsByType(type) {
     let count = 0;
     for (let r = 0; r < GRID_SIZE; r++) {
       for (let c = 0; c < GRID_SIZE; c++) {
         const cell = state.grid[r][c];
-        if (cell && cell.type === "bobocabin") count++;
+        if (cell && cell.type === type) count++;
       }
     }
     return count;
+  }
+
+  function getKitchenHourlyBonus() {
+    const kitchenCount = countBuildingsByType("kitchen");
+    return Math.min(
+      ECONOMY.facilities.kitchen.maxBonusPerHour,
+      kitchenCount * ECONOMY.facilities.kitchen.bonusPerHour
+    );
+  }
+
+  function countCabins() {
+    return countBuildingsByType("bobocabin");
   }
 
   function completeDay() {
@@ -1832,10 +1884,14 @@
       }
       const { pineDailyBonus, flowerStayBonus } = getCabinPlantBonuses(r, c);
       const facilityDailyBonus = getCabinFacilityBonus(r, c);
+      const kitchenHourlyBonus = getKitchenHourlyBonus();
       const totalCheckout = GUEST_PAYMENT + flowerStayBonus;
       html += `Bayar Check-out: +${totalCheckout}`;
       if (flowerStayBonus > 0) {
         html += ` <span style="color:#ffb3ba">(Bunga +${flowerStayBonus}, maks. +${FLOWER_MAX_BONUS_PER_CABIN})</span>`;
+      }
+      if (kitchenHourlyBonus > 0) {
+        html += `<br/><span style="color:#f5b971">Bonus Dapur: +${kitchenHourlyBonus}/jam saat ditempati</span>`;
       }
       if (facilityDailyBonus > 0) {
         html += `<br/><span style="color:#f4c95d">Bonus Fasilitas: +${facilityDailyBonus}/hari</span>`;
@@ -1871,13 +1927,24 @@
 
     const scaledDt = dt * state.speed;
     const receptionCount = getReceptionCount();
-    // Staf reception mempercepat proses kedatangan & jalan check-in tamu
-    const checkInSpeedMult = 1 + Math.min(1.0, receptionCount * 0.3);
+    const receptionBuildingCount = countBuildingsByType("reception");
+    // Staf reception & bangunan Resepsionis mempercepat proses kedatangan & jalan check-in tamu
+    const checkInSpeedMult =
+      1 +
+      Math.min(
+        1.4,
+        receptionCount * 0.3 +
+          receptionBuildingCount * ECONOMY.facilities.reception.checkInSpeedBonus
+      );
+    const receptionSpawnBoost = Math.min(
+      0.6,
+      receptionCount * 0.15 +
+        receptionBuildingCount * ECONOMY.facilities.reception.spawnRateBonus
+    );
     const weatherSpawnMult = state.weather === "rain" ? WEATHER.rainGuestSpawnMultiplier : 1;
 
     // 1. Spawn tamu baru secara acak setiap beberapa detik
-    state.guestSpawnTimer -=
-      scaledDt * (1 + Math.min(0.45, receptionCount * 0.15)) * weatherSpawnMult;
+    state.guestSpawnTimer -= scaledDt * (1 + receptionSpawnBoost) * weatherSpawnMult;
     if (state.guestSpawnTimer <= 0) {
       spawnGuest();
       state.guestSpawnTimer =
@@ -1918,7 +1985,8 @@
           cell.roomServiceDelivered = false;
           cell.assignedServiceStaffId = null;
 
-          const checkInMsg = receptionCount > 0 ? "Check-in Cepat!" : "Check-in";
+          const checkInMsg =
+            receptionCount > 0 || receptionBuildingCount > 0 ? "Check-in Cepat!" : "Check-in";
           addFloatingText(g.x, g.y - state.board.tileSize * 0.35, checkInMsg, "#d8f3dc");
           updateHUD();
         } else {
@@ -1941,9 +2009,10 @@
         cell.stayProgress = Math.min(1, Math.max(0, 1 - g.stayTimer / g.stayDuration));
 
         if (g.stayTimer <= 0) {
-          // Check-out: bayar 100 (+ bonus bunga sekitar, dibatasi maks. +9) & kabin menjadi kotor
+          // Check-out: bayar dasar + bonus bunga sekitar + bonus Dapur (+5/jam selama ditempati)
           const { flowerStayBonus } = getCabinPlantBonuses(g.cabin.r, g.cabin.c);
-          const totalPayment = GUEST_PAYMENT + flowerStayBonus;
+          const kitchenStayBonus = Math.round(getKitchenHourlyBonus() * (g.stayDuration || 0));
+          const totalPayment = GUEST_PAYMENT + flowerStayBonus + kitchenStayBonus;
 
           cell.status = "dirty";
           cell.reservedBy = null;
@@ -2942,6 +3011,178 @@
       );
       coals.position.y = 0.31;
       group.add(coals);
+    } else if (type === "kitchen") {
+      // Dapur: dinding krem hangat + atap terakota miring + cerobong asap + jendela saji hangat
+      const base = new THREE.Mesh(
+        new THREE.BoxGeometry(0.84, 0.06, 0.84),
+        new THREE.MeshStandardMaterial({ color: 0x6f5a48, roughness: 0.92 })
+      );
+      base.position.y = 0.04;
+      base.receiveShadow = true;
+      group.add(base);
+
+      const walls = new THREE.Mesh(
+        new THREE.BoxGeometry(0.72, 0.44, 0.66),
+        new THREE.MeshStandardMaterial({ color: 0xe6d2b5, roughness: 0.88 })
+      );
+      walls.position.y = 0.29;
+      walls.castShadow = true;
+      walls.receiveShadow = true;
+      group.add(walls);
+
+      // Atap piramida/limas terakota merah bata
+      const roof = new THREE.Mesh(
+        new THREE.ConeGeometry(0.58, 0.32, 4),
+        new THREE.MeshStandardMaterial({ color: 0xc8553d, roughness: 0.78, flatShading: true })
+      );
+      roof.rotation.y = Math.PI / 4;
+      roof.position.y = 0.67;
+      roof.castShadow = true;
+      group.add(roof);
+
+      // Cerobong asap metalik
+      const chimney = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 0.28, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0x565d66, roughness: 0.6 })
+      );
+      chimney.position.set(0.18, 0.74, -0.14);
+      chimney.castShadow = true;
+      group.add(chimney);
+
+      // Jendela saji menyala hangat + kanopi kecil
+      const windowMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.36, 0.18, 0.04),
+        new THREE.MeshStandardMaterial({
+          color: 0xffe49e,
+          emissive: 0xf4b942,
+          emissiveIntensity: 0.65,
+          roughness: 0.35,
+        })
+      );
+      windowMesh.position.set(0, 0.32, 0.33);
+      group.add(windowMesh);
+
+      const awning = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.05, 0.14),
+        new THREE.MeshStandardMaterial({ color: 0xa63a28, roughness: 0.8 })
+      );
+      awning.position.set(0, 0.44, 0.38);
+      awning.rotation.x = 0.25;
+      group.add(awning);
+
+      group.userData = { kind: "kitchen" };
+    } else if (type === "reception") {
+      // Resepsionis: lobi berdinding biru pucat + atap biru laut + teras depan + papan tanda emas
+      const base = new THREE.Mesh(
+        new THREE.BoxGeometry(0.88, 0.06, 0.88),
+        new THREE.MeshStandardMaterial({ color: 0x62574f, roughness: 0.9 })
+      );
+      base.position.y = 0.04;
+      base.receiveShadow = true;
+      group.add(base);
+
+      const walls = new THREE.Mesh(
+        new THREE.BoxGeometry(0.76, 0.48, 0.62),
+        new THREE.MeshStandardMaterial({ color: 0xd8e4ee, roughness: 0.84 })
+      );
+      walls.position.set(0, 0.31, -0.04);
+      walls.castShadow = true;
+      walls.receiveShadow = true;
+      group.add(walls);
+
+      // Atap datar bertingkat warna biru navy
+      const roofMain = new THREE.Mesh(
+        new THREE.BoxGeometry(0.86, 0.1, 0.78),
+        new THREE.MeshStandardMaterial({ color: 0x275470, roughness: 0.72 })
+      );
+      roofMain.position.set(0, 0.59, 0.02);
+      roofMain.castShadow = true;
+      group.add(roofMain);
+
+      const roofCap = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 0.09, 0.46),
+        new THREE.MeshStandardMaterial({ color: 0x1e4056, roughness: 0.75 })
+      );
+      roofCap.position.set(0, 0.68, -0.04);
+      roofCap.castShadow = true;
+      group.add(roofCap);
+
+      // Kaca lobi depan hangat
+      const lobbyGlass = new THREE.Mesh(
+        new THREE.BoxGeometry(0.46, 0.24, 0.04),
+        new THREE.MeshStandardMaterial({
+          color: 0xfff0be,
+          emissive: 0xf4c95d,
+          emissiveIntensity: 0.75,
+          roughness: 0.25,
+        })
+      );
+      lobbyGlass.position.set(0, 0.27, 0.27);
+      group.add(lobbyGlass);
+
+      // Papan tanda emas "Lobby" di tepi atap depan
+      const signBar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.36, 0.07, 0.05),
+        new THREE.MeshStandardMaterial({
+          color: 0xf4c95d,
+          emissive: 0xd99b26,
+          emissiveIntensity: 0.45,
+          roughness: 0.4,
+        })
+      );
+      signBar.position.set(0, 0.62, 0.42);
+      group.add(signBar);
+
+      group.userData = { kind: "reception" };
+    } else if (type === "toilet") {
+      // Toilet Umum: bangunan kecil putih-mint + atap hijau toska miring + dua pintu bilik
+      const base = new THREE.Mesh(
+        new THREE.BoxGeometry(0.82, 0.06, 0.8),
+        new THREE.MeshStandardMaterial({ color: 0x7a8580, roughness: 0.9 })
+      );
+      base.position.y = 0.04;
+      base.receiveShadow = true;
+      group.add(base);
+
+      const walls = new THREE.Mesh(
+        new THREE.BoxGeometry(0.68, 0.4, 0.56),
+        new THREE.MeshStandardMaterial({ color: 0xdaf0e8, roughness: 0.85 })
+      );
+      walls.position.y = 0.27;
+      walls.castShadow = true;
+      walls.receiveShadow = true;
+      group.add(walls);
+
+      // Atap miring hijau toska segar
+      const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(0.76, 0.09, 0.68),
+        new THREE.MeshStandardMaterial({ color: 0x2a8c7a, roughness: 0.72 })
+      );
+      roof.position.y = 0.51;
+      roof.rotation.x = 0.12;
+      roof.castShadow = true;
+      group.add(roof);
+
+      // Dua pintu bilik (kiri & kanan)
+      const doorMatL = new THREE.MeshStandardMaterial({ color: 0x4da3ff, roughness: 0.65 });
+      const doorMatR = new THREE.MeshStandardMaterial({ color: 0xe58a99, roughness: 0.65 });
+      const doorL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.26, 0.04), doorMatL);
+      doorL.position.set(-0.15, 0.2, 0.28);
+      group.add(doorL);
+
+      const doorR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.26, 0.04), doorMatR);
+      doorR.position.set(0.15, 0.2, 0.28);
+      group.add(doorR);
+
+      // Papan tanda kecil WC di atas pintu
+      const wcSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.07, 0.04),
+        new THREE.MeshStandardMaterial({ color: 0x1e6b5c, roughness: 0.55 })
+      );
+      wcSign.position.set(0, 0.4, 0.29);
+      group.add(wcSign);
+
+      group.userData = { kind: "toilet" };
     } else if (type === "pine") {
       // Pohon pinus tanam: batang cokelat + 3 lapisan kerucut segitiga hijau tua
       const trunk = new THREE.Mesh(
@@ -4167,6 +4408,9 @@
       campfire: `Biaya ${ECONOMY.facilities.campfire.cost} · +${ECONOMY.facilities.campfire.bonusPerHour}/jam`,
       bbq: `Biaya ${ECONOMY.facilities.bbq.cost} · +${ECONOMY.facilities.bbq.bonusPerHour}/jam`,
       path: `Biaya ${ECONOMY.facilities.path.cost} · +${ECONOMY.facilities.path.bonusPerHour}/jam`,
+      kitchen: `Biaya ${ECONOMY.facilities.kitchen.cost} · +${ECONOMY.facilities.kitchen.bonusPerHour}/jam`,
+      reception: `Biaya ${ECONOMY.facilities.reception.cost} · Check-in cepat`,
+      toilet: `Biaya ${ECONOMY.facilities.toilet.cost} · +${ECONOMY.facilities.toilet.bonusPerHour}/jam`,
       pine: `Biaya ${ECONOMY.plants.pine.cost} · +${ECONOMY.plants.pine.bonusPerCabin}/hr`,
       flower: `Biaya ${ECONOMY.plants.flower.cost} · +${ECONOMY.plants.flower.bonusPerCabin}/tamu`,
     };
