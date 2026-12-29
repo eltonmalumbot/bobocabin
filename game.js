@@ -2113,41 +2113,77 @@
     return "standard";
   }
 
-  function buildPineTreeMesh(baseHalfW, treeHeight, layers, colors) {
+  function createInstancedPineForest(treeSpecs) {
     const group = new THREE.Group();
-    const scaleRadius = Math.max(0.28, Math.min(0.62, baseHalfW / 40));
-    const totalH = Math.max(1.3, Math.min(2.8, treeHeight / 34));
-    const trunkH = totalH * 0.24;
+    const count = treeSpecs.length;
+    if (count === 0) return group;
 
-    const trunkGeo = new THREE.CylinderGeometry(
-      scaleRadius * 0.16,
-      scaleRadius * 0.22,
-      trunkH,
-      6
-    );
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 0.95 });
-    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-    trunk.position.y = trunkH / 2;
-    trunk.castShadow = true;
-    trunk.receiveShadow = true;
-    group.add(trunk);
+    // 4 InstancedMesh low-poly: 1 batang + 3 lapis kerucut pinus (hanya 4 draw call total)
+    const trunkGeo = new THREE.CylinderGeometry(0.08, 0.12, 0.45, 5);
+    const trunkMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.95,
+      flatShading: true,
+    });
+    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
+    trunkInst.castShadow = true;
+    trunkInst.receiveShadow = true;
 
-    const canopyH = totalH - trunkH * 0.7;
-    for (let i = 0; i < layers; i++) {
-      const progress = i / layers;
-      const coneR = scaleRadius * (1 - progress * 0.52);
-      const coneH = (canopyH / layers) * (1.55 - progress * 0.25);
-      const coneGeo = new THREE.ConeGeometry(coneR, coneH, 7);
-      const hexStr = colors[Math.min(i, colors.length - 1)] || "#1e3d2b";
-      const coneMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color(hexStr),
-        roughness: 0.9,
-      });
-      const cone = new THREE.Mesh(coneGeo, coneMat);
-      cone.position.y = trunkH * 0.75 + canopyH * progress * 0.68 + coneH / 2;
-      cone.castShadow = true;
-      cone.receiveShadow = true;
-      group.add(cone);
+    const tierConfigs = [
+      { geo: new THREE.ConeGeometry(0.5, 0.7, 6), baseY: 0.62 },
+      { geo: new THREE.ConeGeometry(0.39, 0.62, 6), baseY: 1.05 },
+      { geo: new THREE.ConeGeometry(0.26, 0.54, 6), baseY: 1.44 },
+    ];
+    const foliageMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.9,
+      flatShading: true,
+    });
+    const tierInsts = tierConfigs.map((cfg) => {
+      const inst = new THREE.InstancedMesh(cfg.geo, foliageMat, count);
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      return inst;
+    });
+
+    const dummy = new THREE.Object3D();
+    const tmpColor = new THREE.Color();
+
+    for (let i = 0; i < count; i++) {
+      const t = treeSpecs[i];
+      const sx = t.scaleR;
+      const sy = t.scaleH;
+
+      // Batang pohon
+      dummy.position.set(t.x, 0.225 * sy, t.z);
+      dummy.rotation.set(0, t.rotY, 0);
+      dummy.scale.set(sx, sy, sx);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(i, dummy.matrix);
+      tmpColor.setHex(t.trunkHex);
+      trunkInst.setColorAt(i, tmpColor);
+
+      // 3 lapis daun pinus low-poly
+      for (let layer = 0; layer < tierInsts.length; layer++) {
+        dummy.position.set(t.x, tierConfigs[layer].baseY * sy, t.z);
+        dummy.rotation.set(0, t.rotY + layer * 0.45, 0);
+        dummy.scale.set(sx, sy, sx);
+        dummy.updateMatrix();
+        tierInsts[layer].setMatrixAt(i, dummy.matrix);
+
+        tmpColor.set(t.colors[Math.min(layer, t.colors.length - 1)] || "#1e3d2b");
+        tierInsts[layer].setColorAt(i, tmpColor);
+      }
+    }
+
+    trunkInst.instanceMatrix.needsUpdate = true;
+    if (trunkInst.instanceColor) trunkInst.instanceColor.needsUpdate = true;
+    group.add(trunkInst);
+
+    for (const inst of tierInsts) {
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      group.add(inst);
     }
 
     return group;
@@ -2519,52 +2555,58 @@
   function createPersonMesh3D(outfitColor, isStaff) {
     const group = new THREE.Group();
     const legMat = new THREE.MeshStandardMaterial({ color: 0x2d241e, roughness: 0.9 });
-    const legGeo = new THREE.BoxGeometry(0.07, 0.18, 0.07);
+    const legGeo = new THREE.BoxGeometry(0.06, 0.14, 0.06);
 
     const leftLeg = new THREE.Mesh(legGeo, legMat);
-    leftLeg.position.set(-0.06, 0.09, 0);
+    leftLeg.position.set(-0.055, 0.07, 0);
     leftLeg.castShadow = true;
     group.add(leftLeg);
 
     const rightLeg = new THREE.Mesh(legGeo, legMat);
-    rightLeg.position.set(0.06, 0.09, 0);
+    rightLeg.position.set(0.055, 0.07, 0);
     rightLeg.castShadow = true;
     group.add(rightLeg);
 
+    // Badan kapsul kecil low-poly (CapsuleGeometry)
     const bodyMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(outfitColor),
-      roughness: 0.75,
+      roughness: 0.72,
+      flatShading: true,
     });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.24, 0.14), bodyMat);
-    body.position.y = 0.28;
+    const bodyGeo = THREE.CapsuleGeometry
+      ? new THREE.CapsuleGeometry(0.115, 0.16, 4, 8)
+      : new THREE.CylinderGeometry(0.11, 0.12, 0.3, 8);
+    const body = new THREE.Mesh(bodyGeo, bodyMat);
+    body.position.y = 0.27;
     body.castShadow = true;
+    body.receiveShadow = true;
     group.add(body);
 
     if (isStaff) {
       const badge = new THREE.Mesh(
-        new THREE.BoxGeometry(0.09, 0.07, 0.03),
+        new THREE.BoxGeometry(0.085, 0.065, 0.03),
         new THREE.MeshBasicMaterial({ color: 0xf4faf6 })
       );
-      badge.position.set(0, 0.31, 0.075);
+      badge.position.set(0, 0.31, 0.11);
       group.add(badge);
     }
 
     const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 10, 10),
-      new THREE.MeshStandardMaterial({ color: 0xf3d2b3, roughness: 0.7 })
+      new THREE.SphereGeometry(0.105, 8, 8),
+      new THREE.MeshStandardMaterial({ color: 0xf3d2b3, roughness: 0.72 })
     );
-    head.position.y = 0.5;
+    head.position.y = 0.51;
     head.castShadow = true;
     group.add(head);
 
     const hair = new THREE.Mesh(
-      new THREE.SphereGeometry(0.114, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      new THREE.MeshStandardMaterial({ color: isStaff ? 0x2a2018 : 0x4a3424, roughness: 0.9 })
+      new THREE.SphereGeometry(0.11, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new THREE.MeshStandardMaterial({ color: isStaff ? 0x261d16 : 0x4b3525, roughness: 0.9 })
     );
-    hair.position.y = 0.51;
+    hair.position.y = 0.52;
     group.add(hair);
 
-    group.userData = { leftLeg, rightLeg, bodyMat };
+    group.userData = { leftLeg, rightLeg, bodyMat, initializedPos: false };
     return group;
   }
 
@@ -2712,42 +2754,41 @@
     }
     scene.add(gridHelper);
 
-    // 3. Pohon Pinus 3D di luar area grid (seed tetap agar posisi stabil)
-    const pineGroup = new THREE.Group();
+    // 3. Hutan Pohon Pinus Low-Poly via InstancedMesh (seed tetap, performa ringan)
     const rand = mulberry32(1337);
     const pinePalettes = [
-      ["#12281b", "#1a3825", "#234a31", "#2c5a3d"],
-      ["#152d1f", "#1e3f2b", "#285238", "#326445"],
-      ["#102419", "#173323", "#1f442f", "#29543b"],
-      ["#183020", "#21422c", "#2c5539", "#366645"],
+      ["#12291c", "#1b3a27", "#265035"],
+      ["#152e20", "#20432e", "#2b593c"],
+      ["#102519", "#183524", "#224a32"],
+      ["#183221", "#23462f", "#2f5d3e"],
     ];
-    const placedTrees = [];
-    for (let i = 0; i < 240 && placedTrees.length < 78; i++) {
-      const tx = (rand() - 0.5) * 28;
-      const tz = (rand() - 0.5) * 28;
+    const trunkHexes = [0x4a3222, 0x553a27, 0x402b1d];
+    const treeSpecs = [];
+    for (let i = 0; i < 280 && treeSpecs.length < 90; i++) {
+      const tx = (rand() - 0.5) * 29;
+      const tz = (rand() - 0.5) * 29;
       const insideGrid = Math.abs(tx) < GRID_SIZE / 2 + 1.0 && Math.abs(tz) < GRID_SIZE / 2 + 1.0;
       const inEntrance = tz > GRID_SIZE / 2 + 0.5 && Math.abs(tx) < 1.5;
       if (insideGrid || inEntrance) continue;
 
       let tooClose = false;
-      for (const other of placedTrees) {
-        if (Math.hypot(tx - other.x, tz - other.z) < 1.25) {
+      for (const other of treeSpecs) {
+        if (Math.hypot(tx - other.x, tz - other.z) < 1.2) {
           tooClose = true;
           break;
         }
       }
       if (tooClose) continue;
 
-      const baseHalfW = 14 + rand() * 11;
-      const treeHeight = baseHalfW * (2.6 + rand() * 1.1);
-      const layers = rand() > 0.45 ? 4 : 3;
+      const scaleR = 0.78 + rand() * 0.48;
+      const scaleH = 0.82 + rand() * 0.62;
+      const rotY = rand() * Math.PI * 2;
       const colors = pinePalettes[Math.floor(rand() * pinePalettes.length)];
-      const treeMesh = buildPineTreeMesh(baseHalfW, treeHeight, layers, colors);
-      treeMesh.position.set(tx, 0, tz);
-      pineGroup.add(treeMesh);
-      placedTrees.push({ x: tx, z: tz });
+      const trunkHex = trunkHexes[Math.floor(rand() * trunkHexes.length)];
+      treeSpecs.push({ x: tx, z: tz, scaleR, scaleH, rotY, colors, trunkHex });
     }
-    scene.add(pineGroup);
+    const pineForest = createInstancedPineForest(treeSpecs);
+    scene.add(pineForest);
 
     // 4. Grup Dinamis (Jalur Tanah, Bangunan, Karakter, Bara Api, Hover)
     const pathsGroup = new THREE.Group();
@@ -2938,7 +2979,31 @@
     }
   }
 
-  function syncCharacters3D() {
+  function interpolateCharacterTransform(mesh, targetX, targetZ, bounceY, dx, dy, dt) {
+    const safeDt = Math.max(0.001, Math.min(0.05, dt || 0.016));
+    const distJump = Math.hypot(targetX - mesh.position.x, targetZ - mesh.position.z);
+
+    if (!mesh.userData.initializedPos || distJump > 2.2) {
+      mesh.position.set(targetX, 0.03 + bounceY, targetZ);
+      mesh.userData.initializedPos = true;
+    } else {
+      const posAlpha = 1 - Math.exp(-14 * safeDt);
+      mesh.position.x += (targetX - mesh.position.x) * posAlpha;
+      mesh.position.z += (targetZ - mesh.position.z) * posAlpha;
+      mesh.position.y = 0.03 + bounceY;
+    }
+
+    if (Math.hypot(dx, dy) > 1) {
+      const targetYaw = Math.atan2(dx, dy);
+      let diff = targetYaw - mesh.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const rotAlpha = 1 - Math.exp(-12 * safeDt);
+      mesh.rotation.y += diff * rotAlpha;
+    }
+  }
+
+  function syncCharacters3D(dt) {
     const canMove = state.speed > 0 && state.gameStatus === "playing";
 
     // 1. Tamu
@@ -2954,6 +3019,7 @@
 
       if (g.state === "staying") {
         mesh.visible = false;
+        mesh.userData.initializedPos = false;
         continue;
       }
 
@@ -2962,15 +3028,18 @@
       const isMoving =
         canMove &&
         (g.state === "to_cabin" || g.state === "to_entrance" || g.state === "leaving");
-      const bounce = isMoving ? Math.abs(Math.sin(g.bobPhase)) * 0.08 : 0;
-      const swing = isMoving ? Math.sin(g.bobPhase) * 0.65 : 0;
+      const bounce = isMoving ? Math.abs(Math.sin(g.bobPhase)) * 0.07 : 0;
+      const swing = isMoving ? Math.sin(g.bobPhase) * 0.6 : 0;
 
-      mesh.position.set(wp.x, 0.03 + bounce, wp.z);
-      const dx = g.targetX - g.x;
-      const dy = g.targetY - g.y;
-      if (Math.hypot(dx, dy) > 1) {
-        mesh.rotation.y = Math.atan2(dx, dy);
-      }
+      interpolateCharacterTransform(
+        mesh,
+        wp.x,
+        wp.z,
+        bounce,
+        g.targetX - g.x,
+        g.targetY - g.y,
+        dt
+      );
       mesh.userData.leftLeg.rotation.x = swing;
       mesh.userData.rightLeg.rotation.x = -swing;
     }
@@ -3001,18 +3070,21 @@
         !isWorking &&
         (s.state === "moving" || Math.hypot(s.targetX - s.x, s.targetY - s.y) > 3.5);
       const bounce = isMoving
-        ? Math.abs(Math.sin(s.bobPhase)) * 0.08
+        ? Math.abs(Math.sin(s.bobPhase)) * 0.07
         : isWorking
           ? Math.abs(Math.sin(state.elapsedTime * 12)) * 0.04
           : 0;
-      const swing = isMoving ? Math.sin(s.bobPhase) * 0.65 : 0;
+      const swing = isMoving ? Math.sin(s.bobPhase) * 0.6 : 0;
 
-      mesh.position.set(wp.x, 0.03 + bounce, wp.z);
-      const dx = s.targetX - s.x;
-      const dy = s.targetY - s.y;
-      if (Math.hypot(dx, dy) > 1) {
-        mesh.rotation.y = Math.atan2(dx, dy);
-      }
+      interpolateCharacterTransform(
+        mesh,
+        wp.x,
+        wp.z,
+        bounce,
+        s.targetX - s.x,
+        s.targetY - s.y,
+        dt
+      );
       mesh.userData.leftLeg.rotation.x = swing;
       mesh.userData.rightLeg.rotation.x = -swing;
     }
@@ -3118,13 +3190,13 @@
     }
   }
 
-  function draw() {
+  function draw(dt) {
     if (!threeState.initialized) return;
     const nightFactor = getNightFactor();
 
     updateAtmosphere3D(nightFactor);
     syncBuildings3D(nightFactor);
-    syncCharacters3D();
+    syncCharacters3D(dt);
     updateHoverMesh3D();
     updateFloatingTextDOM();
 
@@ -3141,7 +3213,7 @@
     lastFrameTime = now;
 
     update(dt);
-    draw();
+    draw(dt);
 
     requestAnimationFrame(gameLoop);
   }
