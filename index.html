@@ -191,19 +191,24 @@
   <script>
     (function loadThreeAndBoot() {
       const sources = [
-        "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.149.0/three.min.js",
-        "https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js",
-        "https://unpkg.com/three@0.149.0/build/three.min.js",
-        "vendor/three.min.js",
+        { url: "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.149.0/three.min.js", timeoutMs: 1500 },
+        { url: "vendor/three.min.js", timeoutMs: 5000 },
+        { url: "https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js", timeoutMs: 2500 },
+        { url: "https://unpkg.com/three@0.149.0/build/three.min.js", timeoutMs: 2500 },
       ];
 
+      let booted = false;
+
       function bootGame() {
+        if (booted) return;
+        booted = true;
         const gameScript = document.createElement("script");
         gameScript.src = "game.js";
         document.body.appendChild(gameScript);
       }
 
       function tryLoad(idx) {
+        if (booted) return;
         if (typeof window.THREE !== "undefined") {
           bootGame();
           return;
@@ -212,13 +217,32 @@
           bootGame();
           return;
         }
+
+        const entry = sources[idx];
         const script = document.createElement("script");
-        script.src = sources[idx];
+        let settled = false;
+
+        const timer = setTimeout(function () {
+          if (settled || booted) return;
+          settled = true;
+          script.onload = null;
+          script.onerror = null;
+          tryLoad(idx + 1);
+        }, entry.timeoutMs);
+
+        script.src = entry.url;
+        script.async = true;
         script.onload = function () {
+          if (settled || booted) return;
+          settled = true;
+          clearTimeout(timer);
           if (typeof window.THREE !== "undefined") bootGame();
           else tryLoad(idx + 1);
         };
         script.onerror = function () {
+          if (settled || booted) return;
+          settled = true;
+          clearTimeout(timer);
           tryLoad(idx + 1);
         };
         document.body.appendChild(script);

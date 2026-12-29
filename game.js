@@ -2446,18 +2446,39 @@
 
   function initThreeScene() {
     if (typeof THREE === "undefined") {
-      showToast("Three.js gagal dimuat dari CDN.", true);
+      showToast("Three.js gagal dimuat. Pastikan koneksi internet aktif atau file vendor/three.min.js tersedia.", true);
       return;
     }
 
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: true,
-      powerPreference: "high-performance",
-    });
+    let renderer = null;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        alpha: false,
+      });
+    } catch (err1) {
+      try {
+        renderer = new THREE.WebGLRenderer({
+          canvas,
+          antialias: false,
+          failIfMajorPerformanceCaveat: false,
+        });
+      } catch (err2) {
+        console.error("Gagal membuat konteks WebGL:", err1, err2);
+        showToast("WebGL tidak tersedia di browser ini. Aktifkan akselerasi hardware atau coba browser lain.", true);
+        return;
+      }
+    }
+
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputEncoding = THREE.sRGBEncoding;
+
+    canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      showToast("Konteks WebGL terputus sementara...", true);
+    });
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x162b1f);
