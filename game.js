@@ -2157,81 +2157,201 @@
     const isDeluxe = variant === "deluxe";
     const group = new THREE.Group();
 
-    const wallW = isDeluxe ? 0.78 : 0.64;
-    const wallH = isDeluxe ? 0.46 : 0.42;
-    const wallD = isDeluxe ? 0.7 : 0.62;
-    const wallColor = isDeluxe ? 0xa2744e : 0x7c5438;
-    const roofColor = isDeluxe ? 0x332014 : 0x442c1c;
+    // Ukuran berbeda: Deluxe lebih lebar, tinggi, dan lapang dari Standard
+    const wallW = isDeluxe ? 0.84 : 0.62;
+    const wallH = isDeluxe ? 0.5 : 0.4;
+    const wallD = isDeluxe ? 0.72 : 0.58;
+    const wallColor = isDeluxe ? 0xad7f56 : 0x7b5336;
+    const roofColor = isDeluxe ? 0x2f1e13 : 0x452d1d;
+    const trimColor = isDeluxe ? 0x6a472e : 0x523623;
 
-    // Dinding kabin kayu
-    const wallMat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.88 });
+    // Pondasi tipis
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1e, roughness: 0.95 });
+    const base = new THREE.Mesh(
+      new THREE.BoxGeometry(wallW + 0.05, 0.04, wallD + 0.05),
+      baseMat
+    );
+    base.position.y = 0.04;
+    base.receiveShadow = true;
+    group.add(base);
+
+    // Dinding kabin kayu (BoxGeometry)
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: wallColor,
+      roughness: 0.88,
+      flatShading: true,
+    });
     const wall = new THREE.Mesh(new THREE.BoxGeometry(wallW, wallH, wallD), wallMat);
-    wall.position.y = wallH / 2 + 0.03;
+    wall.position.y = wallH / 2 + 0.05;
     wall.castShadow = true;
     wall.receiveShadow = true;
     group.add(wall);
 
-    // Atap limas/segitiga gelap
+    // Aksen papan horizontal tipis di sisi dinding
+    const plankMat = new THREE.MeshStandardMaterial({ color: trimColor, roughness: 0.92 });
+    const plankCount = isDeluxe ? 3 : 2;
+    for (let i = 0; i < plankCount; i++) {
+      const py = 0.13 + ((i + 0.5) / plankCount) * (wallH - 0.1);
+      const plank = new THREE.Mesh(
+        new THREE.BoxGeometry(wallW + 0.012, 0.016, wallD + 0.012),
+        plankMat
+      );
+      plank.position.y = py;
+      group.add(plank);
+    }
+
+    // Atap low-poly: Standard memakai ConeGeometry limas, Deluxe memakai atap prisma segitiga
     const roofH = isDeluxe ? 0.44 : 0.36;
-    const roofR = Math.max(wallW, wallD) * 0.78;
-    const roofGeo = new THREE.ConeGeometry(roofR, roofH, 4);
-    const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.85 });
-    const roof = new THREE.Mesh(roofGeo, roofMat);
-    roof.position.y = wallH + 0.03 + roofH / 2 - 0.02;
-    roof.rotation.y = Math.PI / 4;
-    roof.castShadow = true;
-    roof.receiveShadow = true;
-    group.add(roof);
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: roofColor,
+      roughness: 0.84,
+      flatShading: true,
+    });
+
+    if (isDeluxe) {
+      // Atap prisma segitiga (CylinderGeometry 3 sisi diputar horizontal)
+      const prismRadius = wallW * 0.64;
+      const prismLength = wallD + 0.16;
+      const prismGeo = new THREE.CylinderGeometry(prismRadius, prismRadius, prismLength, 3);
+      const roof = new THREE.Mesh(prismGeo, roofMat);
+      roof.rotation.x = Math.PI / 2;
+      roof.scale.set(1.06, 1, 0.78);
+      roof.position.y = wallH + 0.05 + prismRadius * 0.39;
+      roof.castShadow = true;
+      roof.receiveShadow = true;
+      group.add(roof);
+
+      // Balok bubungan atap prisma
+      const ridge = new THREE.Mesh(
+        new THREE.BoxGeometry(0.05, 0.04, prismLength + 0.02),
+        plankMat
+      );
+      ridge.position.y = wallH + 0.05 + prismRadius * 0.78;
+      group.add(ridge);
+    } else {
+      // Atap limas low-poly (ConeGeometry 4 sisi)
+      const roofR = Math.max(wallW, wallD) * 0.8;
+      const roofGeo = new THREE.ConeGeometry(roofR, roofH, 4);
+      const roof = new THREE.Mesh(roofGeo, roofMat);
+      roof.position.y = wallH + 0.05 + roofH / 2 - 0.02;
+      roof.rotation.y = Math.PI / 4;
+      roof.castShadow = true;
+      roof.receiveShadow = true;
+      group.add(roof);
+    }
 
     // Pintu kayu di sisi depan (+Z)
-    const doorMat = new THREE.MeshStandardMaterial({ color: 0x3e2618, roughness: 0.9 });
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.25, 0.04), doorMat);
-    door.position.set(isDeluxe ? 0 : -0.14, 0.16, wallD / 2 + 0.01);
+    const doorMat = new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.9 });
+    const doorH = isDeluxe ? 0.28 : 0.24;
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.16, doorH, 0.04), doorMat);
+    door.position.set(isDeluxe ? 0 : -0.13, 0.05 + doorH / 2, wallD / 2 + 0.01);
     group.add(door);
 
-    // Tangga kecil atau teras berpagar untuk Deluxe
-    const deckMat = new THREE.MeshStandardMaterial({ color: 0x8d6240, roughness: 0.9 });
+    // Detail khusus Deluxe (teras berpagar + lampu teras + bintang) vs Standard (tangga kecil)
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x8e6340, roughness: 0.9 });
+    let porchLampMat = null;
+    let porchLight = null;
+
     if (isDeluxe) {
-      const porch = new THREE.Mesh(new THREE.BoxGeometry(wallW + 0.06, 0.06, 0.24), deckMat);
-      porch.position.set(0, 0.05, wallD / 2 + 0.11);
+      const porchD = 0.24;
+      const porchZ = wallD / 2 + porchD / 2;
+      const porch = new THREE.Mesh(new THREE.BoxGeometry(wallW + 0.06, 0.05, porchD), deckMat);
+      porch.position.set(0, 0.055, porchZ);
+      porch.castShadow = true;
       porch.receiveShadow = true;
       group.add(porch);
 
+      // Tiang & pagar teras depan
+      const postMat = new THREE.MeshStandardMaterial({ color: 0x5c3c26, roughness: 0.9 });
+      const railGeoSide = new THREE.BoxGeometry(0.03, 0.03, porchD);
+      const railGeoFront = new THREE.BoxGeometry(wallW * 0.32, 0.03, 0.03);
+      const postXs = [-wallW / 2 - 0.01, wallW / 2 + 0.01];
+      for (const px of postXs) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.2, 0.04), postMat);
+        post.position.set(px, 0.16, wallD / 2 + porchD - 0.02);
+        post.castShadow = true;
+        group.add(post);
+
+        const sideRail = new THREE.Mesh(railGeoSide, postMat);
+        sideRail.position.set(px, 0.19, porchZ);
+        group.add(sideRail);
+      }
+      // Pagar depan kiri & kanan (sisakan celah di tengah untuk pintu masuk)
+      for (const dir of [-1, 1]) {
+        const frontRail = new THREE.Mesh(railGeoFront, postMat);
+        frontRail.position.set(dir * (wallW * 0.34), 0.19, wallD / 2 + porchD - 0.02);
+        group.add(frontRail);
+      }
+
+      // Lampu teras di atas/samping pintu Deluxe
+      const lampHousing = new THREE.Mesh(
+        new THREE.BoxGeometry(0.06, 0.04, 0.06),
+        new THREE.MeshStandardMaterial({ color: 0x261c15, roughness: 0.6 })
+      );
+      lampHousing.position.set(0.13, 0.35, wallD / 2 + 0.045);
+      group.add(lampHousing);
+
+      porchLampMat = new THREE.MeshStandardMaterial({
+        color: 0xffe494,
+        emissive: 0xffcf4d,
+        emissiveIntensity: 0.25,
+        roughness: 0.25,
+      });
+      const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), porchLampMat);
+      lampBulb.position.set(0.13, 0.32, wallD / 2 + 0.045);
+      group.add(lampBulb);
+
+      porchLight = new THREE.PointLight(0xffd266, 0, 2.4);
+      porchLight.position.set(0.13, 0.32, wallD / 2 + 0.16);
+      group.add(porchLight);
+
       // Bintang emas kecil di atas atap Deluxe
       const star = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.08, 0),
+        new THREE.OctahedronGeometry(0.075, 0),
         new THREE.MeshStandardMaterial({
           color: 0xffe066,
           emissive: 0xf4c95d,
-          emissiveIntensity: 0.45,
+          emissiveIntensity: 0.5,
           roughness: 0.35,
         })
       );
-      star.position.y = wallH + roofH + 0.11;
+      star.position.y = wallH + roofH + 0.15;
       group.add(star);
     } else {
       const step = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.12), deckMat);
-      step.position.set(-0.14, 0.05, wallD / 2 + 0.06);
+      step.position.set(-0.13, 0.05, wallD / 2 + 0.06);
       step.receiveShadow = true;
       group.add(step);
     }
 
-    // Jendela kecil yang menyala kuning saat ditempati / malam hari
+    // Jendela dengan MeshStandardMaterial & emissive kuning (malam / ditempati tamu)
     const windowMat = new THREE.MeshStandardMaterial({
-      color: 0x4d5d56,
-      emissive: 0xf4c95d,
+      color: 0x4b5c55,
+      emissive: 0xffd54f,
       emissiveIntensity: 0.0,
-      roughness: 0.3,
+      roughness: 0.28,
+      metalness: 0.08,
     });
-    const winPositions = isDeluxe ? [-0.23, 0.23] : [0.14];
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.9 });
+
+    const winPositions = isDeluxe ? [-0.25, 0.25] : [0.14];
     for (const wx of winPositions) {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.15, 0.04), windowMat);
-      win.position.set(wx, 0.24, wallD / 2 + 0.015);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.18, 0.03), frameMat);
+      frame.position.set(wx, 0.26, wallD / 2 + 0.01);
+      group.add(frame);
+
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.14, 0.04), windowMat);
+      win.position.set(wx, 0.26, wallD / 2 + 0.016);
       group.add(win);
     }
-    // Jendela samping (+X) agar terlihat dari sudut isometrik
-    const sideWin = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.15, 0.18), windowMat);
-    sideWin.position.set(wallW / 2 + 0.015, 0.24, 0);
+
+    // Jendela samping (+X) agar cahaya kuning terlihat jelas dari sudut isometrik
+    const sideFrame = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.18, 0.21), frameMat);
+    sideFrame.position.set(wallW / 2 + 0.01, 0.26, 0);
+    group.add(sideFrame);
+
+    const sideWin = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.14, 0.17), windowMat);
+    sideWin.position.set(wallW / 2 + 0.016, 0.26, 0);
     group.add(sideWin);
 
     // Indikator kabin kotor (lencana merah kecil di pojok atas)
@@ -2244,7 +2364,7 @@
         roughness: 0.5,
       })
     );
-    dirtyBadge.position.set(wallW * 0.42, wallH + roofH * 0.75, 0);
+    dirtyBadge.position.set(wallW * 0.42, wallH + roofH * 0.78, 0);
     dirtyBadge.visible = false;
     group.add(dirtyBadge);
 
@@ -2258,7 +2378,7 @@
         roughness: 0.4,
       })
     );
-    brokenBadge.position.set(-wallW * 0.42, wallH + roofH * 0.75, 0);
+    brokenBadge.position.set(-wallW * 0.42, wallH + roofH * 0.78, 0);
     brokenBadge.visible = false;
     group.add(brokenBadge);
 
@@ -2267,13 +2387,13 @@
       new THREE.BoxGeometry(0.68, 0.05, 0.06),
       new THREE.MeshBasicMaterial({ color: 0x101e16 })
     );
-    barBg.position.set(0, wallH + roofH + 0.18, 0);
+    barBg.position.set(0, wallH + roofH + 0.22, 0);
     barBg.visible = false;
     group.add(barBg);
 
     const barFillMat = new THREE.MeshBasicMaterial({ color: 0xf4c95d });
     const barFill = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.055, 0.065), barFillMat);
-    barFill.position.set(0, wallH + roofH + 0.18, 0);
+    barFill.position.set(0, wallH + roofH + 0.22, 0);
     barFill.visible = false;
     group.add(barFill);
 
@@ -2284,6 +2404,8 @@
       baseWallColor: wallColor,
       dirtyWallColor: isDeluxe ? 0x7c5c41 : 0x5c4230,
       windowMat,
+      porchLampMat,
+      porchLight,
       dirtyBadge,
       brokenBadge,
       barBg,
@@ -2768,10 +2890,16 @@
             ud.windowMat.emissiveIntensity = 0;
           } else if (isLit) {
             ud.windowMat.color.setHex(0xffe699);
-            ud.windowMat.emissiveIntensity = isOccupied ? 1.15 : 0.65 + nightFactor * 0.55;
+            ud.windowMat.emissiveIntensity = isOccupied ? 1.25 : 0.7 + nightFactor * 0.55;
           } else {
-            ud.windowMat.color.setHex(0x4d5d56);
-            ud.windowMat.emissiveIntensity = 0.05;
+            ud.windowMat.color.setHex(0x4b5c55);
+            ud.windowMat.emissiveIntensity = 0.04;
+          }
+
+          if (ud.porchLampMat && ud.porchLight) {
+            const lampOn = !isDirty && (isOccupied || nightFactor > 0.2);
+            ud.porchLampMat.emissiveIntensity = lampOn ? 1.35 : 0.15;
+            ud.porchLight.intensity = lampOn ? 0.55 + nightFactor * 0.55 : 0;
           }
 
           ud.dirtyBadge.visible = isDirty;
