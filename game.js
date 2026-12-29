@@ -19,6 +19,9 @@
       incomePerHour: 10,
       guestPayment: 45, // 10/jam x rata-rata 4,5 jam menginap
       maintenancePerDay: 22,
+      deluxeUpgradeCost: 200,
+      deluxeIncomePerHour: 40,
+      deluxeGuestPayment: 90, // 2x pendapatan Standard (40/jam dari 20/jam)
     },
     facilities: {
       campfire: { cost: 60, bonusPerHour: 5, maxBonusPerCabin: 30 },
@@ -1188,7 +1191,19 @@
             cell
               ? {
                   type: cell.type,
-                  cabinType: cell.cabinType || (cell.type === "deluxe" ? "deluxe" : "standard"),
+                  cabinType:
+                    (cell.cabin && cell.cabin.type) ||
+                    cell.cabinType ||
+                    (cell.type === "deluxe" ? "deluxe" : "standard"),
+                  cabin:
+                    cell.type === "bobocabin" || cell.type === "standard" || cell.type === "deluxe"
+                      ? {
+                          type:
+                            (cell.cabin && cell.cabin.type) ||
+                            cell.cabinType ||
+                            (cell.type === "deluxe" ? "deluxe" : "standard"),
+                        }
+                      : null,
                   status: cell.status,
                   isBroken: Boolean(cell.isBroken),
                   useCount: cell.useCount || 0,
@@ -1320,10 +1335,20 @@
     for (let r = 0; r < GRID_SIZE; r++) {
       for (let c = 0; c < GRID_SIZE; c++) {
         const savedCell = data.grid[r] ? data.grid[r][c] : null;
+        const restoredCabinVariant =
+          (savedCell && savedCell.cabin && savedCell.cabin.type) ||
+          (savedCell && savedCell.cabinType) ||
+          (savedCell && savedCell.type === "deluxe" ? "deluxe" : "standard");
         state.grid[r][c] = savedCell
           ? {
               type: savedCell.type,
-              cabinType: savedCell.cabinType || (savedCell.type === "deluxe" ? "deluxe" : "standard"),
+              cabinType: restoredCabinVariant,
+              cabin:
+                savedCell.type === "bobocabin" ||
+                savedCell.type === "standard" ||
+                savedCell.type === "deluxe"
+                  ? { type: restoredCabinVariant }
+                  : null,
               builtAt: state.elapsedTime,
               popScale: 1,
               status: savedCell.status ?? null,
@@ -1641,6 +1666,37 @@
 
   function updateBuildConfirmUI() {
     if (!state.pendingAction || !buildConfirmPanelEl) return;
+
+    if (state.pendingAction.mode === "upgrade") {
+      const cell = state.grid[state.pendingAction.r]
+        ? state.grid[state.pendingAction.r][state.pendingAction.c]
+        : null;
+      if (!cell || cell.type !== "bobocabin" || getCabinVariant(cell) === "deluxe") {
+        closeBuildConfirm();
+        return;
+      }
+
+      const cost = ECONOMY.cabin.deluxeUpgradeCost;
+      const affordable = state.balance >= cost;
+      if (buildConfirmNameEl) buildConfirmNameEl.textContent = "Upgrade ke Deluxe";
+      if (buildConfirmCostEl) buildConfirmCostEl.textContent = `Biaya ${cost}`;
+      if (confirmBuildBtn) {
+        confirmBuildBtn.textContent = "Upgrade ke Deluxe";
+        confirmBuildBtn.disabled = !affordable;
+      }
+      if (buildConfirmWarnEl) {
+        if (affordable) {
+          buildConfirmWarnEl.classList.add("hidden");
+        } else {
+          buildConfirmWarnEl.textContent = `Saldo tidak cukup (saldo ${Math.round(state.balance).toLocaleString("id-ID")})`;
+          buildConfirmWarnEl.classList.remove("hidden");
+        }
+      }
+
+      positionBuildConfirmPanel();
+      return;
+    }
+
     const def = BUILDINGS[state.pendingAction.tool];
     if (!def) {
       closeBuildConfirm();
@@ -1650,7 +1706,10 @@
     const affordable = state.balance >= def.cost;
     if (buildConfirmNameEl) buildConfirmNameEl.textContent = def.name;
     if (buildConfirmCostEl) buildConfirmCostEl.textContent = `Biaya ${def.cost}`;
-    if (confirmBuildBtn) confirmBuildBtn.disabled = !affordable;
+    if (confirmBuildBtn) {
+      confirmBuildBtn.textContent = "Konfirmasi";
+      confirmBuildBtn.disabled = !affordable;
+    }
     if (buildConfirmWarnEl) {
       if (affordable) {
         buildConfirmWarnEl.classList.add("hidden");
@@ -1664,7 +1723,16 @@
   }
 
   function openBuildConfirm(r, c, tool) {
-    state.pendingAction = { r, c, tool };
+    state.pendingAction = { mode: "build", r, c, tool };
+    tileTooltipEl.classList.add("hidden");
+    if (buildConfirmPanelEl) {
+      buildConfirmPanelEl.classList.remove("hidden");
+    }
+    updateBuildConfirmUI();
+  }
+
+  function openUpgradeConfirm(r, c) {
+    state.pendingAction = { mode: "upgrade", r, c, tool: "bobocabin" };
     tileTooltipEl.classList.add("hidden");
     if (buildConfirmPanelEl) {
       buildConfirmPanelEl.classList.remove("hidden");
@@ -1677,6 +1745,32 @@
     if (buildConfirmPanelEl) {
       buildConfirmPanelEl.classList.add("hidden");
     }
+  }
+
+  function executeUpgradeCabin(r, c) {
+    if (state.gameStatus !== "playing") return;
+    if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) return;
+    const cell = state.grid[r][c];
+    if (!cell || cell.type !== "bobocabin" || getCabinVariant(cell) === "deluxe") return;
+
+    const cost = ECONOMY.cabin.deluxeUpgradeCost;
+    if (state.balance < cost) {
+      showToast(`Saldo tidak cukup! Butuh ${cost} untuk upgrade ke Kabin Deluxe.`, true);
+      return;
+    }
+
+    state.balance -= cost;
+    cell.cabinType = "deluxe";
+    cell.cabin = { type: "deluxe" };
+    cell.popScale = 0.65;
+
+    const pos = tileToPixelCenter(r, c);
+    addFloatingText(pos.x, pos.y - 8, `Deluxe -${cost}`, PALETTE.warmGlow);
+    showToast(
+      `Kabin di-upgrade ke Deluxe! (+${ECONOMY.cabin.deluxeIncomePerHour}/jam · +${ECONOMY.cabin.deluxeGuestPayment}/tamu)`
+    );
+    updateHUD();
+    saveProgress();
   }
 
   function executeBuildAction(r, c, tool) {
@@ -1709,6 +1803,7 @@
     state.grid[r][c] = {
       type: tool,
       cabinType: def.isCabin ? "standard" : null,
+      cabin: def.isCabin ? { type: "standard" } : null,
       builtAt: state.elapsedTime,
       popScale: 0.4,
       status: def.isCabin ? "clean" : null,
@@ -1736,13 +1831,16 @@
     const existing = state.grid[r][c];
     const tool = state.selectedTool;
 
-    if (!tool) return;
-
     if (tool === "demolish") {
       if (!existing) return;
       releaseGuestFromTile(r, c);
       releaseStaffFromTile(r, c);
-      const refund = Math.floor(BUILDINGS[existing.type].cost * 0.5);
+      const baseCost = BUILDINGS[existing.type].cost;
+      const upgradeBonus =
+        existing.type === "bobocabin" && getCabinVariant(existing) === "deluxe"
+          ? ECONOMY.cabin.deluxeUpgradeCost
+          : 0;
+      const refund = Math.floor((baseCost + upgradeBonus) * 0.5);
       state.grid[r][c] = null;
       state.balance += refund;
 
@@ -1752,6 +1850,14 @@
       updateHUD();
       return;
     }
+
+    // Pilih kabin Standard yang sudah ada untuk membuka konfirmasi Upgrade ke Deluxe
+    if (existing && existing.type === "bobocabin" && getCabinVariant(existing) === "standard") {
+      openUpgradeConfirm(r, c);
+      return;
+    }
+
+    if (!tool) return;
 
     const def = BUILDINGS[tool];
     if (!def) return;
@@ -1873,7 +1979,13 @@
     }
 
     const def = BUILDINGS[cell.type];
-    let html = `<strong>${def.name}</strong><br/>`;
+    const isDeluxeCabin = def.isCabin && getCabinVariant(cell) === "deluxe";
+    const titleName = def.isCabin
+      ? isDeluxeCabin
+        ? "Bobocabin Deluxe"
+        : "Bobocabin Standard"
+      : def.name;
+    let html = `<strong>${titleName}</strong><br/>`;
     if (def.isCabin) {
       let statusLabel = "Bersih & Kosong";
       if (cell.status === "occupied") statusLabel = "Sedang Dihuni Tamu";
@@ -1885,8 +1997,12 @@
       const { pineDailyBonus, flowerStayBonus } = getCabinPlantBonuses(r, c);
       const facilityDailyBonus = getCabinFacilityBonus(r, c);
       const kitchenHourlyBonus = getKitchenHourlyBonus();
-      const totalCheckout = GUEST_PAYMENT + flowerStayBonus;
+      const baseCheckout = isDeluxeCabin ? ECONOMY.cabin.deluxeGuestPayment : GUEST_PAYMENT;
+      const totalCheckout = baseCheckout + flowerStayBonus;
       html += `Bayar Check-out: +${totalCheckout}`;
+      if (isDeluxeCabin) {
+        html += ` <span style="color:#ffe066">(Deluxe +${ECONOMY.cabin.deluxeIncomePerHour}/jam)</span>`;
+      }
       if (flowerStayBonus > 0) {
         html += ` <span style="color:#ffb3ba">(Bunga +${flowerStayBonus}, maks. +${FLOWER_MAX_BONUS_PER_CABIN})</span>`;
       }
@@ -1900,6 +2016,9 @@
         html += `<br/><span style="color:#8ce99a">Suasana Pinus: +${pineDailyBonus}/hari (maks. +${PINE_MAX_BONUS_PER_CABIN})</span>`;
       }
       html += `<br/>Perawatan: -${CABIN_DAILY_MAINTENANCE}/hari`;
+      if (!isDeluxeCabin) {
+        html += `<br/><span style="color:#f4c95d">Tap kabin untuk Upgrade ke Deluxe (${ECONOMY.cabin.deluxeUpgradeCost})</span>`;
+      }
     } else if (cell.type === "pine") {
       const nearbyCabins = countAdjacentCabins(r, c);
       html += `${def.description}<br/>`;
@@ -2009,10 +2128,14 @@
         cell.stayProgress = Math.min(1, Math.max(0, 1 - g.stayTimer / g.stayDuration));
 
         if (g.stayTimer <= 0) {
-          // Check-out: bayar dasar + bonus bunga sekitar + bonus Dapur (+5/jam selama ditempati)
+          // Check-out: bayar dasar (Standard / Deluxe) + bonus bunga sekitar + bonus Dapur (+5/jam selama ditempati)
           const { flowerStayBonus } = getCabinPlantBonuses(g.cabin.r, g.cabin.c);
           const kitchenStayBonus = Math.round(getKitchenHourlyBonus() * (g.stayDuration || 0));
-          const totalPayment = GUEST_PAYMENT + flowerStayBonus + kitchenStayBonus;
+          const baseCheckout =
+            getCabinVariant(cell) === "deluxe"
+              ? ECONOMY.cabin.deluxeGuestPayment
+              : GUEST_PAYMENT;
+          const totalPayment = baseCheckout + flowerStayBonus + kitchenStayBonus;
 
           cell.status = "dirty";
           cell.reservedBy = null;
@@ -2573,7 +2696,13 @@
   }
 
   function getCabinVariant(cell) {
-    if (cell.cabinType === "deluxe" || cell.type === "deluxe") return "deluxe";
+    if (
+      (cell.cabin && cell.cabin.type === "deluxe") ||
+      cell.cabinType === "deluxe" ||
+      cell.type === "deluxe"
+    ) {
+      return "deluxe";
+    }
     return "standard";
   }
 
@@ -3664,9 +3793,10 @@
         // Update status visual kabin & api unggun
         const ud = entry.mesh.userData;
         if (ud && ud.kind === "cabin") {
+          const isDeluxeCabin = getCabinVariant(cell) === "deluxe";
           const isOccupied = cell.status === "occupied";
           const isDirty = cell.status === "dirty";
-          const isLit = !isDirty && (isOccupied || nightFactor > 0.22);
+          const isLit = !isDirty && (isOccupied || nightFactor > 0.22 || isDeluxeCabin);
 
           ud.wallMat.color.setHex(isDirty ? ud.dirtyWallColor : ud.baseWallColor);
           if (isDirty) {
@@ -3674,7 +3804,11 @@
             ud.windowMat.emissiveIntensity = 0;
           } else if (isLit) {
             ud.windowMat.color.setHex(0xffe699);
-            ud.windowMat.emissiveIntensity = isOccupied ? 1.25 : 0.7 + nightFactor * 0.55;
+            ud.windowMat.emissiveIntensity = isOccupied
+              ? 1.25
+              : nightFactor > 0.22
+                ? 0.7 + nightFactor * 0.55
+                : 0.55;
           } else {
             ud.windowMat.color.setHex(0x4b5c55);
             ud.windowMat.emissiveIntensity = 0.04;
@@ -3861,7 +3995,9 @@
     const tool = state.pendingAction ? state.pendingAction.tool : state.selectedTool;
 
     let valid = false;
-    if (!tool) {
+    if (state.pendingAction && state.pendingAction.mode === "upgrade") {
+      valid = state.balance >= ECONOMY.cabin.deluxeUpgradeCost;
+    } else if (!tool) {
       valid = true;
     } else if (tool === "demolish") {
       valid = Boolean(existing);
@@ -4289,9 +4425,13 @@
   if (confirmBuildBtn) {
     confirmBuildBtn.addEventListener("click", () => {
       if (!state.pendingAction) return;
-      const { r, c, tool } = state.pendingAction;
+      const { mode, r, c, tool } = state.pendingAction;
       closeBuildConfirm();
-      executeBuildAction(r, c, tool);
+      if (mode === "upgrade") {
+        executeUpgradeCabin(r, c);
+      } else {
+        executeBuildAction(r, c, tool);
+      }
     });
   }
 
