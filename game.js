@@ -229,6 +229,9 @@
     emberMeshes: [],
     floatingEls: new Map(),
     nextFloatId: 1,
+    targetZoom: 1,
+    minZoom: 0.65,
+    maxZoom: 2.4,
   };
 
   const balanceEl = document.getElementById("balanceValue");
@@ -242,10 +245,15 @@
   const nextDayBtn = document.getElementById("nextDayBtn");
   const newGameBtn = document.getElementById("newGameBtn");
   const loadGameBtn = document.getElementById("loadGameBtn");
+  const staffPanelEl = document.getElementById("staffPanel");
+  const staffToggleBtn = document.getElementById("staffToggleBtn");
   const staffCountEl = document.getElementById("staffCountValue");
   const staffTotalWageEl = document.getElementById("staffTotalWage");
   const staffListEl = document.getElementById("staffList");
   const hireRoleButtons = Array.from(document.querySelectorAll("[data-hire-role]"));
+  const zoomInBtn = document.getElementById("zoomInBtn");
+  const zoomOutBtn = document.getElementById("zoomOutBtn");
+  const zoomResetBtn = document.getElementById("zoomResetBtn");
   const summaryTitleEl = document.getElementById("summaryTitle");
   const summaryDetailEl = document.getElementById("summaryDetail");
   const summaryIncomeEl = document.getElementById("summaryIncome");
@@ -3194,6 +3202,17 @@
 
   function draw(dt) {
     if (!threeState.initialized) return;
+
+    // Interpolasi zoom kamera ortografis agar zoom in/out terasa halus
+    if (threeState.camera && Math.abs(threeState.camera.zoom - threeState.targetZoom) > 0.0005) {
+      const zoomAlpha = 1 - Math.exp(-14 * Math.max(0.001, Math.min(0.05, dt || 0.016)));
+      threeState.camera.zoom += (threeState.targetZoom - threeState.camera.zoom) * zoomAlpha;
+      if (Math.abs(threeState.camera.zoom - threeState.targetZoom) <= 0.0005) {
+        threeState.camera.zoom = threeState.targetZoom;
+      }
+      threeState.camera.updateProjectionMatrix();
+    }
+
     const nightFactor = getNightFactor();
 
     updateAtmosphere3D(nightFactor);
@@ -3288,7 +3307,41 @@
     }
   }
 
-  // Cegah scroll halaman, pull-to-refresh, dan pinch/double-tap zoom saat menyentuh canvas
+  function setMapZoom(nextZoom) {
+    const clamped = Math.max(threeState.minZoom, Math.min(threeState.maxZoom, nextZoom));
+    threeState.targetZoom = clamped;
+    if (zoomResetBtn) {
+      zoomResetBtn.textContent = `${Math.round(clamped * 100)}%`;
+    }
+  }
+
+  function zoomByFactor(factor) {
+    setMapZoom(threeState.targetZoom * factor);
+  }
+
+  function setStaffPanelCollapsed(collapsed) {
+    if (!staffPanelEl || !staffToggleBtn) return;
+    staffPanelEl.classList.toggle("collapsed", collapsed);
+    staffToggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    staffToggleBtn.setAttribute(
+      "aria-label",
+      collapsed ? "Buka panel staf" : "Perkecil panel staf"
+    );
+    staffToggleBtn.textContent = collapsed ? "+" : "−";
+  }
+
+  // Zoom peta dengan scroll mouse
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      zoomByFactor(factor);
+    },
+    { passive: false }
+  );
+
+  // Cegah scroll halaman, pull-to-refresh, dan pinch/double-tap zoom browser saat menyentuh canvas
   canvas.addEventListener(
     "touchstart",
     (e) => {
@@ -3317,11 +3370,37 @@
   canvas.addEventListener("gesturechange", (e) => e.preventDefault());
 
   let activeTouchPointerId = null;
+  const activeTouchPointers = new Map();
+  let lastPinchDist = null;
+  let isPinching = false;
+
+  function getPinchDistance() {
+    if (activeTouchPointers.size < 2) return null;
+    const pts = Array.from(activeTouchPointers.values());
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  }
 
   canvas.addEventListener("pointermove", (e) => {
-    if (e.pointerType === "touch" && activeTouchPointerId !== null && e.pointerId !== activeTouchPointerId) {
-      return;
+    if (e.pointerType === "touch") {
+      if (activeTouchPointers.has(e.pointerId)) {
+        activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      if (activeTouchPointers.size >= 2) {
+        const dist = getPinchDistance();
+        if (dist && lastPinchDist && lastPinchDist > 5) {
+          zoomByFactor(dist / lastPinchDist);
+        }
+        lastPinchDist = dist;
+        isPinching = true;
+        state.isPointerDown = false;
+        return;
+      }
+      if (isPinching) return;
+      if (activeTouchPointerId !== null && e.pointerId !== activeTouchPointerId) {
+        return;
+      }
     }
+
     state.mouseX = e.clientX;
     state.mouseY = e.clientY;
     state.hoveredTile = getTileFromPoint(e.clientX, e.clientY);
@@ -3329,7 +3408,7 @@
       updateTooltip();
     }
 
-    // Izinkan drag (mouse / sentuh) untuk membangun Dek Kayu atau Bongkar secara cepat
+    // Izinkan drag (mouse / sentuh 1 jari) untuk membangun Dek Kayu atau Bongkar secara cepat
     if (
       state.isPointerDown &&
       state.hoveredTile &&
@@ -3342,9 +3421,17 @@
   canvas.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (e.pointerType === "touch") {
+      e.preventDefault();
+      activeTouchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activeTouchPointers.size >= 2) {
+        // Mulai pinch-to-zoom 2 jari: hentikan klik sel
+        isPinching = true;
+        lastPinchDist = getPinchDistance();
+        state.isPointerDown = false;
+        return;
+      }
       if (!e.isPrimary) return;
       activeTouchPointerId = e.pointerId;
-      e.preventDefault();
     }
 
     state.isPointerDown = true;
@@ -3363,19 +3450,24 @@
     }
   });
 
-  window.addEventListener("pointerup", (e) => {
-    if (e.pointerType === "touch" && e.pointerId === activeTouchPointerId) {
-      activeTouchPointerId = null;
+  function clearTouchPointer(e) {
+    if (e.pointerType === "touch") {
+      activeTouchPointers.delete(e.pointerId);
+      if (activeTouchPointers.size < 2) {
+        lastPinchDist = null;
+      }
+      if (activeTouchPointers.size === 0) {
+        isPinching = false;
+        activeTouchPointerId = null;
+      } else if (e.pointerId === activeTouchPointerId) {
+        activeTouchPointerId = null;
+      }
     }
     state.isPointerDown = false;
-  });
+  }
 
-  window.addEventListener("pointercancel", (e) => {
-    if (e.pointerType === "touch" && e.pointerId === activeTouchPointerId) {
-      activeTouchPointerId = null;
-    }
-    state.isPointerDown = false;
-  });
+  window.addEventListener("pointerup", clearTouchPointer);
+  window.addEventListener("pointercancel", clearTouchPointer);
 
   canvas.addEventListener("pointerleave", () => {
     state.hoveredTile = null;
@@ -3407,6 +3499,22 @@
     btn.addEventListener("click", () => setSpeed(Number(btn.dataset.speed)));
   }
 
+  if (staffToggleBtn && staffPanelEl) {
+    staffToggleBtn.addEventListener("click", () => {
+      setStaffPanelCollapsed(!staffPanelEl.classList.contains("collapsed"));
+    });
+  }
+
+  if (zoomInBtn) {
+    zoomInBtn.addEventListener("click", () => zoomByFactor(1.2));
+  }
+  if (zoomOutBtn) {
+    zoomOutBtn.addEventListener("click", () => zoomByFactor(1 / 1.2));
+  }
+  if (zoomResetBtn) {
+    zoomResetBtn.addEventListener("click", () => setMapZoom(1));
+  }
+
   nextDayBtn.addEventListener("click", () => {
     completeDay();
   });
@@ -3435,6 +3543,9 @@
     else if (e.key === "3") selectTool("bbq");
     else if (e.key === "4") selectTool("path");
     else if (e.key === "5" || e.key === "Backspace") selectTool("demolish");
+    else if (e.key === "+" || e.key === "=") zoomByFactor(1.2);
+    else if (e.key === "-" || e.key === "_") zoomByFactor(1 / 1.2);
+    else if (e.key === "0") setMapZoom(1);
     else if (e.code === "Space") {
       e.preventDefault();
       setSpeed(state.speed === 0 ? 1 : 0);
@@ -3453,6 +3564,8 @@
   initGrid();
   initThreeScene();
   resizeCanvas();
+  setStaffPanelCollapsed(window.innerWidth <= 720);
+  setMapZoom(1);
   updateHUD();
   updateStaffPanel();
   updateDailySummaryCard();

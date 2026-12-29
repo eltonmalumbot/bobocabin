@@ -80,13 +80,23 @@
       <button class="save-btn" id="loadGameBtn" title="Muat progres terakhir dari localStorage">Load</button>
     </div>
 
-    <section class="staff-panel" aria-label="Staf Resort">
+    <section class="staff-panel" id="staffPanel" aria-label="Staf Resort">
       <div class="staff-header">
         <div>
           <span class="staff-title">Staf Resort</span>
           <div class="staff-wage-total" id="staffTotalWage">Total gaji: 0/hari</div>
         </div>
-        <span class="staff-count-badge" id="staffCountValue">0 Staf</span>
+        <div class="staff-header-actions">
+          <span class="staff-count-badge" id="staffCountValue">0 Staf</span>
+          <button
+            class="staff-toggle-btn"
+            id="staffToggleBtn"
+            type="button"
+            aria-expanded="true"
+            aria-label="Perkecil panel staf"
+            title="Perkecil / buka panel staf"
+          >−</button>
+        </div>
       </div>
       <div class="hire-list">
         <button class="hire-btn" data-hire-role="housekeeping" title="Membersihkan kabin kotor">
@@ -115,6 +125,13 @@
       </ul>
     </section>
   </aside>
+
+  <!-- Kontrol Zoom Peta 3D -->
+  <div class="zoom-controls" aria-label="Kontrol Zoom Peta">
+    <button class="zoom-btn" id="zoomInBtn" type="button" title="Perbesar peta (Zoom In)" aria-label="Zoom In">+</button>
+    <button class="zoom-btn zoom-level-btn" id="zoomResetBtn" type="button" title="Reset zoom ke 100%" aria-label="Reset Zoom">100%</button>
+    <button class="zoom-btn" id="zoomOutBtn" type="button" title="Perkecil peta (Zoom Out)" aria-label="Zoom Out">−</button>
+  </div>
 
   <!-- Toast Notifikasi -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>

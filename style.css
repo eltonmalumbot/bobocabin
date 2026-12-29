@@ -361,6 +361,54 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+}
+
+.staff-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.staff-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  border: 1px solid rgba(140, 233, 154, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--mist-white);
+  border-radius: 8px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+
+.staff-toggle-btn:hover {
+  background: rgba(140, 233, 154, 0.22);
+  border-color: rgba(140, 233, 154, 0.72);
+}
+
+.staff-toggle-btn:active {
+  transform: scale(0.94);
+}
+
+.staff-panel.collapsed {
+  gap: 0;
+  overflow: hidden;
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+.staff-panel.collapsed .staff-wage-total,
+.staff-panel.collapsed .hire-list,
+.staff-panel.collapsed .staff-list {
+  display: none;
 }
 
 .staff-title {
@@ -384,6 +432,59 @@ body {
   background: #8ce99a;
   padding: 2px 9px;
   border-radius: 999px;
+}
+
+/* Kontrol Zoom Peta 3D */
+.zoom-controls {
+  position: fixed;
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
+  background: var(--forest-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-panel);
+  z-index: 12;
+}
+
+.zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--mist-white);
+  border-radius: 10px;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.zoom-btn:hover {
+  background: rgba(244, 201, 93, 0.18);
+  border-color: var(--border-hover);
+  color: var(--warm-yellow);
+}
+
+.zoom-btn:active {
+  transform: scale(0.95);
+}
+
+.zoom-level-btn {
+  font-size: 0.66rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-sage);
+  min-height: 26px;
 }
 
 .hire-list {
@@ -1039,6 +1140,31 @@ body {
   .tool-meta {
     font-size: 0.68rem;
   }
+
+  .staff-toggle-btn {
+    min-width: 36px;
+    min-height: 36px;
+    font-size: 1rem;
+  }
+
+  .zoom-controls {
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+    background: var(--forest-panel-mobile);
+    padding: 4px;
+    border-radius: 13px;
+  }
+
+  .zoom-btn {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 1.1rem;
+  }
+
+  .zoom-level-btn {
+    min-height: 30px;
+    font-size: 0.66rem;
+  }
 }
 
 @media (max-width: 480px) {
@@ -1158,6 +1284,18 @@ body {
     min-height: 44px;
     padding: 6px 8px;
     font-size: 0.7rem;
+  }
+
+  .zoom-controls {
+    flex-direction: row;
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    padding: 4px;
+  }
+
+  .zoom-btn {
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .build-toolbar {
