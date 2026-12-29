@@ -38,6 +38,18 @@
     },
   };
 
+  const WEATHER = {
+    sunnyChance: 0.7,
+    rainChance: 0.3,
+    rainGuestSpawnMultiplier: 0.5, // Laju kedatangan tamu 50% saat hujan
+  };
+
+  function rollDailyWeather() {
+    const total = WEATHER.sunnyChance + WEATHER.rainChance;
+    const threshold = total > 0 ? WEATHER.sunnyChance / total : 0.7;
+    return Math.random() < threshold ? "sunny" : "rain";
+  }
+
   // =========================================================================
   // KONFIGURASI & PALET WARNA BOBOCABIN CIKOLE
   // =========================================================================
@@ -219,6 +231,7 @@
     balance: INITIAL_BALANCE,
     day: 1,
     dayProgress: 0, // 0..1
+    weather: rollDailyWeather(), // "sunny" | "rain"
     profit: 0,
     dayIncome: 0,
     dayProfit: 0,
@@ -311,6 +324,7 @@
   const profitEl = document.getElementById("profitValue");
   const guestEl = document.getElementById("guestValue");
   const timeOfDayEl = document.getElementById("timeOfDayValue");
+  const weatherEl = document.getElementById("weatherValue");
   const todaySummaryEl = document.getElementById("todaySummary");
   const dayProgressFillEl = document.getElementById("dayProgressFill");
   const tileTooltipEl = document.getElementById("tileTooltip");
@@ -1162,6 +1176,7 @@
         balance: state.balance,
         day: state.day,
         dayProgress: state.dayProgress,
+        weather: state.weather,
         profit: state.profit,
         dayIncome: state.dayIncome,
         dayProfit: state.dayProfit,
@@ -1246,6 +1261,7 @@
     state.balance = typeof data.balance === "number" ? data.balance : INITIAL_BALANCE;
     state.day = typeof data.day === "number" ? data.day : 1;
     state.dayProgress = typeof data.dayProgress === "number" ? data.dayProgress : 0;
+    state.weather = data.weather === "rain" || data.weather === "sunny" ? data.weather : "sunny";
     state.profit = typeof data.profit === "number" ? data.profit : 0;
     state.dayIncome = typeof data.dayIncome === "number" ? data.dayIncome : 0;
     state.dayProfit = typeof data.dayProfit === "number" ? data.dayProfit : 0;
@@ -1329,6 +1345,7 @@
     state.balance = INITIAL_BALANCE;
     state.day = 1;
     state.dayProgress = 0;
+    state.weather = rollDailyWeather();
     state.profit = 0;
     state.dayIncome = 0;
     state.dayProfit = 0;
@@ -1517,6 +1534,7 @@
 
     state.day += 1;
     state.dayProgress = 0;
+    state.weather = rollDailyWeather();
     state.dayIncome = 0;
     state.dayProfit = 0;
     updateHUD();
@@ -1772,6 +1790,15 @@
     if (brokenCount > 0) guestSummary += ` · Rusak: ${brokenCount}`;
     guestEl.textContent = guestSummary;
     timeOfDayEl.textContent = getTimeOfDayLabel(state.dayProgress);
+    if (weatherEl) {
+      const isRain = state.weather === "rain";
+      weatherEl.textContent = isRain ? "🌧 Hujan" : "☀ Cerah";
+      weatherEl.classList.toggle("rain", isRain);
+      weatherEl.classList.toggle("sunny", !isRain);
+      weatherEl.title = isRain
+        ? "Cuaca Hujan: laju kedatangan tamu berkurang 50%"
+        : "Cuaca Cerah: kedatangan tamu normal";
+    }
     dayProgressFillEl.style.width = `${Math.floor(state.dayProgress * 100)}%`;
     updateDailySummaryCard();
     if (state.pendingAction) {
@@ -1846,9 +1873,11 @@
     const receptionCount = getReceptionCount();
     // Staf reception mempercepat proses kedatangan & jalan check-in tamu
     const checkInSpeedMult = 1 + Math.min(1.0, receptionCount * 0.3);
+    const weatherSpawnMult = state.weather === "rain" ? WEATHER.rainGuestSpawnMultiplier : 1;
 
     // 1. Spawn tamu baru secara acak setiap beberapa detik
-    state.guestSpawnTimer -= scaledDt * (1 + Math.min(0.45, receptionCount * 0.15));
+    state.guestSpawnTimer -=
+      scaledDt * (1 + Math.min(0.45, receptionCount * 0.15)) * weatherSpawnMult;
     if (state.guestSpawnTimer <= 0) {
       spawnGuest();
       state.guestSpawnTimer =
@@ -3270,6 +3299,36 @@
     hoverGroup.visible = false;
     scene.add(hoverGroup);
 
+    // Efek Hujan 3D sederhana (garis tetes hujan ringan)
+    const rainDropCount = 150;
+    const rainDrops = [];
+    const rainPositions = new Float32Array(rainDropCount * 2 * 3);
+    for (let i = 0; i < rainDropCount; i++) {
+      const rx = (Math.random() - 0.5) * 18;
+      const ry = Math.random() * 11;
+      const rz = (Math.random() - 0.5) * 18;
+      const speed = 10 + Math.random() * 5;
+      rainDrops.push({ x: rx, y: ry, z: rz, speed });
+      const idx = i * 6;
+      rainPositions[idx] = rx;
+      rainPositions[idx + 1] = ry;
+      rainPositions[idx + 2] = rz;
+      rainPositions[idx + 3] = rx - 0.14;
+      rainPositions[idx + 4] = ry - 0.65;
+      rainPositions[idx + 5] = rz + 0.08;
+    }
+    const rainGeo = new THREE.BufferGeometry();
+    rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPositions, 3));
+    const rainMat = new THREE.LineBasicMaterial({
+      color: 0xa8d4f0,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    });
+    const rainLines = new THREE.LineSegments(rainGeo, rainMat);
+    rainLines.visible = state.weather === "rain";
+    scene.add(rainLines);
+
     // Inisialisasi cache mesh bangunan 10x10
     const buildingMeshes = [];
     for (let r = 0; r < GRID_SIZE; r++) {
@@ -3292,6 +3351,8 @@
     threeState.hoverFillMat = hoverFillMat;
     threeState.hoverBorderMat = hoverBorderMat;
     threeState.hoverAlpha = 0;
+    threeState.rainLines = rainLines;
+    threeState.rainDrops = rainDrops;
     threeState.gridTileMeshes = gridTileMeshes;
     threeState.pathsGroup = pathsGroup;
     threeState.buildingsGroup = buildingsGroup;
@@ -3589,15 +3650,47 @@
   }
 
   function updateAtmosphere3D(nightFactor) {
-    // Transisi halus cahaya siang <-> malam & warna kabut hutan pinus
-    threeState.dirLight.intensity = 1.05 * (1 - nightFactor * 0.72);
-    threeState.ambientLight.intensity = 0.58 * (1 - nightFactor * 0.52);
+    // Transisi halus cahaya siang <-> malam & warna kabut hutan pinus (+ efek mendung saat hujan)
+    const isRain = state.weather === "rain";
+    const rainDim = isRain ? 0.78 : 1;
+    threeState.dirLight.intensity = 1.05 * (1 - nightFactor * 0.72) * rainDim;
+    threeState.ambientLight.intensity = 0.58 * (1 - nightFactor * 0.52) * (isRain ? 0.92 : 1);
     threeState.hemiLight.intensity = 0.28 * (1 - nightFactor * 0.55);
 
-    const dayBg = new THREE.Color(0x162b1f);
+    const dayBg = new THREE.Color(isRain ? 0x16262b : 0x162b1f);
     const nightBg = new THREE.Color(0x0a141d);
     threeState.scene.background.copy(dayBg).lerp(nightBg, nightFactor);
     threeState.scene.fog.color.copy(threeState.scene.background);
+  }
+
+  function updateRain3D(dt) {
+    if (!threeState.rainLines || !threeState.rainDrops) return;
+    const isRain = state.weather === "rain";
+    threeState.rainLines.visible = isRain;
+    if (!isRain) return;
+
+    const stepDt = Math.min(0.05, dt || 0.016) * (state.speed > 0 ? state.speed : 0.35);
+    const posAttr = threeState.rainLines.geometry.attributes.position;
+    const arr = posAttr.array;
+    const drops = threeState.rainDrops;
+    for (let i = 0; i < drops.length; i++) {
+      const d = drops[i];
+      d.y -= d.speed * stepDt;
+      d.x -= 1.6 * stepDt;
+      if (d.y < 0.05) {
+        d.y = 10.5 + Math.random() * 1.5;
+        d.x = (Math.random() - 0.5) * 18;
+        d.z = (Math.random() - 0.5) * 18;
+      }
+      const idx = i * 6;
+      arr[idx] = d.x;
+      arr[idx + 1] = d.y;
+      arr[idx + 2] = d.z;
+      arr[idx + 3] = d.x - 0.14;
+      arr[idx + 4] = d.y - 0.65;
+      arr[idx + 5] = d.z + 0.08;
+    }
+    posAttr.needsUpdate = true;
   }
 
   function updateFloatingTextDOM() {
@@ -3661,6 +3754,7 @@
     syncBuildings3D(nightFactor);
     syncCharacters3D(dt);
     updateHoverMesh3D();
+    updateRain3D(dt);
     updateFloatingTextDOM();
 
     threeState.renderer.render(threeState.scene, threeState.camera);
