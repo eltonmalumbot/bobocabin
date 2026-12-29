@@ -794,6 +794,60 @@ body {
   background: linear-gradient(135deg, #d96b52, #8c3424);
 }
 
+.toolbar-divider {
+  width: 1px;
+  height: 30px;
+  background: rgba(244, 201, 93, 0.22);
+  flex-shrink: 0;
+  margin: 0 2px;
+}
+
+.toolbar-category-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8ce99a;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(140, 233, 154, 0.14);
+  border: 1px solid rgba(140, 233, 154, 0.28);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.swatch-pine {
+  background:
+    linear-gradient(180deg, #1b4d2e 0%, #1b4d2e 72%, #5c3a21 72%, #5c3a21 100%);
+  position: relative;
+}
+
+.swatch-flower {
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffd95a 22%, #e63946 26%, #e63946 66%, #2f7a44 68%);
+}
+
+.tool-plant.active {
+  background: rgba(140, 233, 154, 0.2);
+  border-color: #8ce99a;
+  box-shadow: 0 4px 14px rgba(140, 233, 154, 0.2), 0 0 0 1px rgba(140, 233, 154, 0.35);
+}
+
+.tool-cancel {
+  background: rgba(217, 107, 82, 0.14);
+  border-color: rgba(217, 107, 82, 0.45);
+  color: #ffd0c4;
+}
+
+.tool-cancel:hover {
+  background: rgba(217, 107, 82, 0.26);
+  border-color: rgba(217, 107, 82, 0.8);
+}
+
+.tool-cancel.hidden {
+  display: none;
+}
+
 .tool-info {
   display: flex;
   flex-direction: column;

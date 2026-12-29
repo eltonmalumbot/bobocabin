@@ -140,7 +140,34 @@
       isCabin: false,
       description: "Jalan kayu rapi (+10/hari untuk kabin bersebelahan).",
     },
+    pine: {
+      id: "pine",
+      name: "Pohon Pinus",
+      cost: 5,
+      baseIncome: 0,
+      upkeep: 0,
+      capacity: 0,
+      isCabin: false,
+      isPlant: true,
+      description: "Suasana hutan sejuk: +2/hari per kabin sekitar (maks. +6/kabin).",
+    },
+    flower: {
+      id: "flower",
+      name: "Bunga Merah",
+      cost: 2,
+      baseIncome: 0,
+      upkeep: 0,
+      capacity: 0,
+      isCabin: false,
+      isPlant: true,
+      description: "Memperindah sekitar: +3/tamu per kabin sekitar (maks. +9/kabin).",
+    },
   };
+
+  const PINE_BONUS_PER_CABIN = 2;
+  const PINE_MAX_BONUS_PER_CABIN = 6;
+  const FLOWER_BONUS_PER_CABIN = 3;
+  const FLOWER_MAX_BONUS_PER_CABIN = 9;
 
   // =========================================================================
   // STATE GAME
@@ -268,7 +295,8 @@
   const overlayBalanceEl = document.getElementById("overlayBalance");
   const overlayProfitEl = document.getElementById("overlayProfit");
   const restartGameBtn = document.getElementById("restartGameBtn");
-  const toolButtons = Array.from(document.querySelectorAll(".tool-btn"));
+  const toolButtons = Array.from(document.querySelectorAll(".tool-btn[data-tool]"));
+  const cancelPlantBtn = document.getElementById("cancelPlantBtn");
   const speedButtons = Array.from(document.querySelectorAll(".speed-btn"));
 
   // =========================================================================
@@ -1256,6 +1284,61 @@
     showToast("Permainan baru dimulai! Capai profit total 5.000.");
   }
 
+  function isPlantType(type) {
+    return Boolean(type && BUILDINGS[type] && BUILDINGS[type].isPlant);
+  }
+
+  function getCabinPlantBonuses(r, c) {
+    let pineCount = 0;
+    let flowerCount = 0;
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (dr === 0 && dc === 0) continue;
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr < 0 || nr >= GRID_SIZE || nc < 0 || nc >= GRID_SIZE) continue;
+        const neighbor = state.grid[nr][nc];
+        if (!neighbor) continue;
+        if (neighbor.type === "pine") pineCount++;
+        else if (neighbor.type === "flower") flowerCount++;
+      }
+    }
+    return {
+      pineCount,
+      flowerCount,
+      pineDailyBonus: Math.min(PINE_MAX_BONUS_PER_CABIN, pineCount * PINE_BONUS_PER_CABIN),
+      flowerStayBonus: Math.min(FLOWER_MAX_BONUS_PER_CABIN, flowerCount * FLOWER_BONUS_PER_CABIN),
+    };
+  }
+
+  function countAdjacentCabins(r, c) {
+    let count = 0;
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (dr === 0 && dc === 0) continue;
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr < 0 || nr >= GRID_SIZE || nc < 0 || nc >= GRID_SIZE) continue;
+        const neighbor = state.grid[nr][nc];
+        if (neighbor && neighbor.type === "bobocabin") count++;
+      }
+    }
+    return count;
+  }
+
+  function getTotalDailyPineBonus() {
+    let total = 0;
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (cell && cell.type === "bobocabin") {
+          total += getCabinPlantBonuses(r, c).pineDailyBonus;
+        }
+      }
+    }
+    return total;
+  }
+
   function countCabins() {
     let count = 0;
     for (let r = 0; r < GRID_SIZE; r++) {
@@ -1271,6 +1354,14 @@
     if (state.gameStatus !== "playing") return;
 
     const finishedDay = state.day;
+    const pineAtmosphereBonus = getTotalDailyPineBonus();
+    if (pineAtmosphereBonus > 0) {
+      state.balance += pineAtmosphereBonus;
+      state.profit += pineAtmosphereBonus;
+      state.dayIncome += pineAtmosphereBonus;
+      state.dayProfit += pineAtmosphereBonus;
+    }
+
     const dailyIncome = state.dayIncome;
     const staffWages = getTotalStaffDailyWage();
     const cabinMaintenance = countCabins() * CABIN_DAILY_MAINTENANCE;
@@ -1294,8 +1385,9 @@
     updateDailySummaryCard();
 
     const profitSign = dailyProfit >= 0 ? "+" : "";
+    const pineNote = pineAtmosphereBonus > 0 ? ` · Pinus +${pineAtmosphereBonus}` : "";
     showToast(
-      `Hari ${finishedDay} · Masuk +${dailyIncome} · Keluar -${dailyExpense} · Profit ${profitSign}${dailyProfit} (Tersimpan)`,
+      `Hari ${finishedDay} · Masuk +${dailyIncome}${pineNote} · Keluar -${dailyExpense} · Profit ${profitSign}${dailyProfit} (Tersimpan)`,
       dailyProfit < 0
     );
 
@@ -1322,6 +1414,8 @@
     const existing = state.grid[r][c];
     const tool = state.selectedTool;
 
+    if (!tool) return;
+
     if (tool === "demolish") {
       if (!existing) return;
       releaseGuestFromTile(r, c);
@@ -1340,13 +1434,24 @@
     const def = BUILDINGS[tool];
     if (!def) return;
 
+    // Tanaman hanya bisa ditanam di sel kosong; bangunan/kabin boleh menimpa tanaman agar tanaman tidak menghalangi pembangunan
     if (existing) {
-      showToast("Sel sudah terisi! Pilih sel kosong untuk membangun.", true);
-      return;
+      if (def.isPlant || !isPlantType(existing.type)) {
+        showToast(
+          def.isPlant
+            ? "Sel sudah terisi! Pilih sel kosong untuk menanam."
+            : "Sel sudah terisi! Pilih sel kosong untuk membangun.",
+          true
+        );
+        return;
+      }
     }
 
     if (state.balance < def.cost) {
-      showToast(`Saldo tidak cukup! Butuh ${def.cost} untuk membangun ${def.name}.`, true);
+      showToast(
+        `Saldo tidak cukup! Butuh ${def.cost} untuk ${def.isPlant ? "menanam" : "membangun"} ${def.name}.`,
+        true
+      );
       return;
     }
 
@@ -1471,7 +1576,23 @@
       if (cell.isBroken) {
         html += `Kondisi: <strong style="color:#6ea8fe">Rusak (Butuh Technician)</strong><br/>`;
       }
-      html += `Bayar Check-out: +${GUEST_PAYMENT}`;
+      const { pineDailyBonus, flowerStayBonus } = getCabinPlantBonuses(r, c);
+      const totalCheckout = GUEST_PAYMENT + flowerStayBonus;
+      html += `Bayar Check-out: +${totalCheckout}`;
+      if (flowerStayBonus > 0) {
+        html += ` <span style="color:#ffb3ba">(Bunga +${flowerStayBonus}, maks. +${FLOWER_MAX_BONUS_PER_CABIN})</span>`;
+      }
+      if (pineDailyBonus > 0) {
+        html += `<br/><span style="color:#8ce99a">Suasana Pinus: +${pineDailyBonus}/hari (maks. +${PINE_MAX_BONUS_PER_CABIN})</span>`;
+      }
+    } else if (cell.type === "pine") {
+      const nearbyCabins = countAdjacentCabins(r, c);
+      html += `${def.description}<br/>`;
+      html += `<span style="color:#8ce99a">Kabin sekitar: ${nearbyCabins} (+${PINE_BONUS_PER_CABIN}/hari per kabin)</span>`;
+    } else if (cell.type === "flower") {
+      const nearbyCabins = countAdjacentCabins(r, c);
+      html += `${def.description}<br/>`;
+      html += `<span style="color:#ffb3ba">Kabin sekitar: ${nearbyCabins} (+${FLOWER_BONUS_PER_CABIN}/tamu per kabin)</span>`;
     } else {
       html += `${def.description}`;
     }
@@ -1480,7 +1601,7 @@
     tileTooltipEl.classList.remove("hidden");
 
     const pad = 16;
-    const tipX = Math.min(state.mouseX + pad, state.viewport.width - 230);
+    const tipX = Math.max(10, Math.min(state.mouseX + pad, state.viewport.width - 230));
     const tipY = Math.max(12, state.mouseY - 76);
     tileTooltipEl.style.left = `${tipX}px`;
     tileTooltipEl.style.top = `${tipY}px`;
@@ -1559,7 +1680,10 @@
         cell.stayProgress = Math.min(1, Math.max(0, 1 - g.stayTimer / g.stayDuration));
 
         if (g.stayTimer <= 0) {
-          // Check-out: bayar 100 & kabin menjadi kotor
+          // Check-out: bayar 100 (+ bonus bunga sekitar, dibatasi maks. +9) & kabin menjadi kotor
+          const { flowerStayBonus } = getCabinPlantBonuses(g.cabin.r, g.cabin.c);
+          const totalPayment = GUEST_PAYMENT + flowerStayBonus;
+
           cell.status = "dirty";
           cell.reservedBy = null;
           cell.assignedServiceStaffId = null;
@@ -1574,15 +1698,15 @@
             addFloatingText(g.x, g.y - state.board.tileSize * 0.58, "Kabin Rusak!", "#6ea8fe");
           }
 
-          state.balance += GUEST_PAYMENT;
-          state.profit += GUEST_PAYMENT;
-          state.dayIncome += GUEST_PAYMENT;
-          state.dayProfit += GUEST_PAYMENT;
+          state.balance += totalPayment;
+          state.profit += totalPayment;
+          state.dayIncome += totalPayment;
+          state.dayProfit += totalPayment;
 
           addFloatingText(
             g.x,
             g.y - state.board.tileSize * 0.35,
-            `+${GUEST_PAYMENT}`,
+            `+${totalPayment}`,
             PALETTE.warmYellow
           );
 
@@ -2557,6 +2681,81 @@
       );
       coals.position.y = 0.31;
       group.add(coals);
+    } else if (type === "pine") {
+      // Pohon pinus tanam: batang cokelat + 3 lapisan kerucut segitiga hijau tua
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.08, 0.28, 6),
+        new THREE.MeshStandardMaterial({ color: 0x4e3422, roughness: 0.95, flatShading: true })
+      );
+      trunk.position.y = 0.16;
+      trunk.castShadow = true;
+      trunk.receiveShadow = true;
+      group.add(trunk);
+
+      const layers = [
+        { r: 0.34, h: 0.42, y: 0.42, color: 0x153522 },
+        { r: 0.27, h: 0.38, y: 0.68, color: 0x1d472e },
+        { r: 0.19, h: 0.34, y: 0.91, color: 0x26593a },
+      ];
+      for (const l of layers) {
+        const cone = new THREE.Mesh(
+          new THREE.ConeGeometry(l.r, l.h, 6),
+          new THREE.MeshStandardMaterial({
+            color: l.color,
+            roughness: 0.9,
+            flatShading: true,
+          })
+        );
+        cone.position.y = l.y;
+        cone.castShadow = true;
+        cone.receiveShadow = true;
+        group.add(cone);
+      }
+      group.userData = { kind: "pine" };
+    } else if (type === "flower") {
+      // Rumpun bunga merah: beberapa batang tipis hijau dengan kelopak merah kecil
+      const stemMat = new THREE.MeshStandardMaterial({ color: 0x3b8c4a, roughness: 0.85 });
+      const petalMat = new THREE.MeshStandardMaterial({
+        color: 0xe63946,
+        roughness: 0.55,
+        flatShading: true,
+      });
+      const centerMat = new THREE.MeshStandardMaterial({ color: 0xffd95a, roughness: 0.5 });
+
+      const flowerSpots = [
+        { x: -0.18, z: -0.14, h: 0.22 },
+        { x: 0.16, z: -0.1, h: 0.26 },
+        { x: -0.04, z: 0.16, h: 0.24 },
+        { x: 0.2, z: 0.15, h: 0.2 },
+      ];
+      const stemGroup = new THREE.Group();
+      for (const spot of flowerSpots) {
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, spot.h, 5), stemMat);
+        stem.position.set(spot.x, 0.03 + spot.h / 2, spot.z);
+        stem.castShadow = true;
+        stemGroup.add(stem);
+
+        const headY = 0.03 + spot.h;
+        // 5 kelopak merah kecil melingkar
+        for (let p = 0; p < 5; p++) {
+          const ang = (p / 5) * Math.PI * 2;
+          const petal = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 5), petalMat);
+          petal.scale.set(1.1, 0.45, 1.1);
+          petal.position.set(
+            spot.x + Math.cos(ang) * 0.048,
+            headY,
+            spot.z + Math.sin(ang) * 0.048
+          );
+          petal.castShadow = true;
+          stemGroup.add(petal);
+        }
+
+        const center = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), centerMat);
+        center.position.set(spot.x, headY + 0.012, spot.z);
+        stemGroup.add(center);
+      }
+      group.add(stemGroup);
+      group.userData = { kind: "flower", stemGroup };
     }
 
     return group;
@@ -2984,6 +3183,8 @@
           const flicker = 1 + Math.sin(state.elapsedTime * 11 + r * 3 + c) * 0.16;
           ud.flame.scale.set(1, flicker, 1);
           ud.fireLight.intensity = (0.75 + nightFactor * 0.9) * flicker;
+        } else if (ud && ud.kind === "flower" && ud.stemGroup) {
+          ud.stemGroup.rotation.z = Math.sin(state.elapsedTime * 2.4 + r * 1.7 + c) * 0.05;
         }
       }
     }
@@ -3125,10 +3326,14 @@
     const tool = state.selectedTool;
 
     let valid = false;
-    if (tool === "demolish") {
+    if (!tool) {
+      valid = true;
+    } else if (tool === "demolish") {
       valid = Boolean(existing);
     } else if (BUILDINGS[tool]) {
-      valid = !existing && state.balance >= BUILDINGS[tool].cost;
+      const def = BUILDINGS[tool];
+      const canPlace = !existing || (!def.isPlant && isPlantType(existing.type));
+      valid = canPlace && state.balance >= def.cost;
     }
 
     const pos = tileToWorld(r, c);
@@ -3296,7 +3501,11 @@
   function selectTool(toolName) {
     state.selectedTool = toolName;
     for (const btn of toolButtons) {
-      btn.classList.toggle("active", btn.dataset.tool === toolName);
+      btn.classList.toggle("active", Boolean(toolName) && btn.dataset.tool === toolName);
+    }
+    if (cancelPlantBtn) {
+      const inPlantMode = isPlantType(toolName);
+      cancelPlantBtn.classList.toggle("hidden", !inPlantMode);
     }
   }
 
@@ -3442,11 +3651,13 @@
 
     if (tile) {
       interactWithTile(tile.r, tile.c);
-      if (e.pointerType !== "touch") {
+      if (state.grid[tile.r][tile.c]) {
         updateTooltip();
       } else {
         tileTooltipEl.classList.add("hidden");
       }
+    } else if (e.pointerType === "touch") {
+      tileTooltipEl.classList.add("hidden");
     }
   });
 
@@ -3492,7 +3703,23 @@
   }
 
   for (const btn of toolButtons) {
-    btn.addEventListener("click", () => selectTool(btn.dataset.tool));
+    btn.addEventListener("click", () => {
+      const tool = btn.dataset.tool;
+      // Klik item tanaman lagi untuk keluar dari mode tanam
+      if (isPlantType(tool) && state.selectedTool === tool) {
+        selectTool(null);
+        showToast("Keluar dari mode tanam.");
+        return;
+      }
+      selectTool(tool);
+    });
+  }
+
+  if (cancelPlantBtn) {
+    cancelPlantBtn.addEventListener("click", () => {
+      selectTool(null);
+      showToast("Keluar dari mode tanam.");
+    });
   }
 
   for (const btn of speedButtons) {
@@ -3543,6 +3770,10 @@
     else if (e.key === "3") selectTool("bbq");
     else if (e.key === "4") selectTool("path");
     else if (e.key === "5" || e.key === "Backspace") selectTool("demolish");
+    else if (e.key === "Escape" && isPlantType(state.selectedTool)) {
+      selectTool(null);
+      showToast("Keluar dari mode tanam.");
+    }
     else if (e.key === "+" || e.key === "=") zoomByFactor(1.2);
     else if (e.key === "-" || e.key === "_") zoomByFactor(1 / 1.2);
     else if (e.key === "0") setMapZoom(1);
