@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bobocabin Cikole — Management Sim</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2314281d'/%3E%3Crect x='6' y='11' width='20' height='15' rx='2' fill='%237a5236'/%3E%3Crect x='5' y='8' width='22' height='6' rx='1' fill='%232d241e'/%3E%3Crect x='11' y='15' width='10' height='7' rx='1' fill='%23f4c95d'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="gameCanvas" aria-label="Bobocabin Cikole Management Simulation"></canvas>
+
+  <!-- HUD Pojok Kiri Atas: Saldo, Hari, Profit & Ringkasan Harian -->
+  <div class="hud-left-stack">
+    <header class="hud-top-left" aria-label="Status Keuangan dan Hari">
+      <div class="brand-badge">
+        <span class="brand-dot"></span>
+        <span class="brand-title">Bobocabin Cikole</span>
+        <span class="goal-badge" id="goalBadge">Target 5.000</span>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-item">
+          <span class="stat-label">Saldo</span>
+          <span class="stat-value" id="balanceValue">1000</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">Hari</span>
+          <span class="stat-value" id="dayValue">1</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">Profit</span>
+          <span class="stat-value neutral" id="profitValue">+0</span>
+        </div>
+      </div>
+      <div class="sub-stats">
+        <span id="guestValue">Tamu: 0 · Bersih: 0</span>
+        <span class="divider">•</span>
+        <span id="timeOfDayValue">Pagi Sejuk</span>
+      </div>
+      <div class="day-progress-track" title="Progres Hari">
+        <div class="day-progress-fill" id="dayProgressFill"></div>
+      </div>
+    </header>
+
+    <section class="daily-summary-card" id="dailySummaryCard" aria-label="Ringkasan Harian">
+      <div class="summary-header">
+        <span class="summary-title" id="summaryTitle">Ringkasan Harian</span>
+        <span class="summary-sub" id="summaryDetail">Belum ada hari selesai</span>
+      </div>
+      <div class="summary-rows">
+        <div class="summary-row">
+          <span>Pemasukan</span>
+          <span class="summary-val income" id="summaryIncome">+0</span>
+        </div>
+        <div class="summary-row">
+          <span>Pengeluaran</span>
+          <span class="summary-val expense" id="summaryExpense">-0</span>
+        </div>
+        <div class="summary-row summary-total">
+          <span>Profit Harian</span>
+          <span class="summary-val" id="summaryProfit">+0</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- HUD Pojok Kanan Atas: Kontrol Waktu & Staf Housekeeping -->
+  <aside class="hud-right-stack" aria-label="Kontrol Waktu dan Staf">
+    <div class="hud-top-right">
+      <div class="speed-controls">
+        <button class="speed-btn" data-speed="0" title="Jeda">⏸</button>
+        <button class="speed-btn active" data-speed="1" title="Normal (1x)">1x</button>
+        <button class="speed-btn" data-speed="2" title="Cepat (2x)">2x</button>
+      </div>
+      <button class="action-btn" id="nextDayBtn" title="Langsung selesaikan hari ini">Hari Berikutnya ⏭</button>
+    </div>
+
+    <div class="save-controls" aria-label="Simpan dan Muat Progres">
+      <button class="save-btn" id="newGameBtn" title="Mulai permainan baru dari awal">New Game</button>
+      <button class="save-btn" id="loadGameBtn" title="Muat progres terakhir dari localStorage">Load</button>
+    </div>
+
+    <section class="staff-panel" aria-label="Staf Resort">
+      <div class="staff-header">
+        <div>
+          <span class="staff-title">Staf Resort</span>
+          <div class="staff-wage-total" id="staffTotalWage">Total gaji: 0/hari</div>
+        </div>
+        <span class="staff-count-badge" id="staffCountValue">0 Staf</span>
+      </div>
+      <div class="hire-list">
+        <button class="hire-btn" data-hire-role="housekeeping" title="Membersihkan kabin kotor">
+          <span class="hire-role-name"><span class="role-dot role-housekeeping"></span>Housekeeping</span>
+          <span class="hire-meta">300 · <span class="hire-wage">50/hr</span></span>
+        </button>
+        <button class="hire-btn" data-hire-role="reception" title="Mempercepat proses check-in tamu">
+          <span class="hire-role-name"><span class="role-dot role-reception"></span>Reception</span>
+          <span class="hire-meta">250 · <span class="hire-wage">40/hr</span></span>
+        </button>
+        <button class="hire-btn" data-hire-role="room_service" title="Mengantar layanan ke tamu yang menginap (+35)">
+          <span class="hire-role-name"><span class="role-dot role-room_service"></span>Room Service</span>
+          <span class="hire-meta">350 · <span class="hire-wage">60/hr</span></span>
+        </button>
+        <button class="hire-btn" data-hire-role="gardener" title="Merawat area luar & taman hutan pinus (+15)">
+          <span class="hire-role-name"><span class="role-dot role-gardener"></span>Gardener</span>
+          <span class="hire-meta">200 · <span class="hire-wage">35/hr</span></span>
+        </button>
+        <button class="hire-btn" data-hire-role="technician" title="Memperbaiki kabin yang rusak">
+          <span class="hire-role-name"><span class="role-dot role-technician"></span>Technician</span>
+          <span class="hire-meta">400 · <span class="hire-wage">70/hr</span></span>
+        </button>
+      </div>
+      <ul class="staff-list" id="staffList">
+        <li class="staff-empty">Belum ada staf direkrut.</li>
+      </ul>
+    </section>
+  </aside>
+
+  <!-- Toast Notifikasi -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- Panel Info Tile saat Hover -->
+  <div class="tile-tooltip hidden" id="tileTooltip"></div>
+
+  <!-- Toolbar Bawah: Pilihan Bangunan -->
+  <nav class="build-toolbar" aria-label="Menu Bangunan">
+    <button class="tool-btn active" data-tool="bobocabin" title="Kabin kayu sederhana Bobocabin Cikole">
+      <span class="tool-swatch swatch-bobocabin"></span>
+      <span class="tool-info">
+        <span class="tool-name">Bobocabin</span>
+        <span class="tool-meta">Biaya 500 · +100/tamu</span>
+      </span>
+    </button>
+    <button class="tool-btn" data-tool="campfire" title="Bonus +20/hari untuk setiap kabin di sekitarnya">
+      <span class="tool-swatch swatch-campfire"></span>
+      <span class="tool-info">
+        <span class="tool-name">Api Unggun</span>
+        <span class="tool-meta">Biaya 150 · +20/kabin</span>
+      </span>
+    </button>
+    <button class="tool-btn" data-tool="bbq" title="Area BBQ & Kopi hangat (+40/hari + bonus sekitar)">
+      <span class="tool-swatch swatch-bbq"></span>
+      <span class="tool-info">
+        <span class="tool-name">Area BBQ</span>
+        <span class="tool-meta">Biaya 300 · +40 &amp; bonus</span>
+      </span>
+    </button>
+    <button class="tool-btn" data-tool="path" title="Jalan dek kayu (+10/hari untuk kabin bersebelahan)">
+      <span class="tool-swatch swatch-path"></span>
+      <span class="tool-info">
+        <span class="tool-name">Dek Kayu</span>
+        <span class="tool-meta">Biaya 40 · +10/kabin</span>
+      </span>
+    </button>
+    <button class="tool-btn tool-demolish" data-tool="demolish" title="Bongkar bangunan (kembali 50% biaya)">
+      <span class="tool-swatch swatch-demolish"></span>
+      <span class="tool-info">
+        <span class="tool-name">Bongkar</span>
+        <span class="tool-meta">Refund 50%</span>
+      </span>
+    </button>
+  </nav>
+
+  <!-- Modal Menang / Kalah -->
+  <div class="game-overlay hidden" id="gameOverOverlay" role="dialog" aria-modal="true" aria-labelledby="overlayTitle">
+    <div class="overlay-card" id="overlayCard">
+      <div class="overlay-badge" id="overlayBadge">SELESAI</div>
+      <h2 class="overlay-title" id="overlayTitle">Selamat, Kamu Menang!</h2>
+      <p class="overlay-desc" id="overlayDesc">Profit total Bobocabin Cikole mencapai target 5.000.</p>
+      <div class="overlay-stats">
+        <div class="overlay-stat">
+          <span class="overlay-stat-label">Hari</span>
+          <span class="overlay-stat-val" id="overlayDays">1</span>
+        </div>
+        <div class="overlay-stat">
+          <span class="overlay-stat-label">Saldo Akhir</span>
+          <span class="overlay-stat-val" id="overlayBalance">0</span>
+        </div>
+        <div class="overlay-stat">
+          <span class="overlay-stat-label">Profit Total</span>
+          <span class="overlay-stat-val" id="overlayProfit">+0</span>
+        </div>
+      </div>
+      <button class="restart-btn" id="restartGameBtn">Main Lagi</button>
+    </div>
+  </div>
+
+  <!-- Lapisan Floating Text 3D -->
+  <div class="floating-text-layer" id="floatingTextLayer" aria-hidden="true"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

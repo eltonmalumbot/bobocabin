@@ -1,0 +1,3099 @@
+(() => {
+  "use strict";
+
+  // =========================================================================
+  // KONFIGURASI & PALET WARNA BOBOCABIN CIKOLE
+  // =========================================================================
+  const GRID_SIZE = 10;
+  const INITIAL_BALANCE = 1000;
+  const DAY_DURATION_SEC = 24; // 1 hari = 24 detik pada kecepatan 1x
+  const GUEST_PAYMENT = 100;
+  const GUEST_SPAWN_MIN_SEC = 2.5;
+  const GUEST_SPAWN_MAX_SEC = 5.0;
+  const GUEST_STAY_MIN_SEC = 3.5;
+  const GUEST_STAY_MAX_SEC = 5.5;
+  const HOUSEKEEPING_HIRE_COST = 300;
+  const HOUSEKEEPING_DAILY_WAGE = 50;
+  const CLEANING_DURATION_SEC = 3.0;
+  const ROOM_SERVICE_DURATION_SEC = 2.2;
+  const ROOM_SERVICE_BONUS = 35;
+  const GARDENER_DURATION_SEC = 3.5;
+  const GARDENER_BONUS = 15;
+  const REPAIR_DURATION_SEC = 3.5;
+  const CABIN_DAILY_MAINTENANCE = 10;
+  const WIN_TOTAL_PROFIT = 5000;
+  const SAVE_STORAGE_KEY = "bobocabin_cikole_save_v1";
+
+  const STAFF_ROLES = {
+    housekeeping: {
+      id: "housekeeping",
+      label: "Housekeeping",
+      cost: HOUSEKEEPING_HIRE_COST,
+      wage: HOUSEKEEPING_DAILY_WAGE,
+      color: "#4da3ff", // Biru housekeeping
+      speed: 78,
+    },
+    reception: {
+      id: "reception",
+      label: "Reception",
+      cost: 250,
+      wage: 40,
+      color: "#fb8c3c", // Oranye reception
+      speed: 74,
+    },
+    room_service: {
+      id: "room_service",
+      label: "Room Service",
+      cost: 350,
+      wage: 60,
+      color: "#e05a6d", // Merah hangat room service
+      speed: 82,
+    },
+    gardener: {
+      id: "gardener",
+      label: "Gardener",
+      cost: 200,
+      wage: 35,
+      color: "#40b873", // Hijau gardener
+      speed: 64,
+    },
+    technician: {
+      id: "technician",
+      label: "Technician",
+      cost: 400,
+      wage: 70,
+      color: "#eab308", // Kuning teknisi
+      speed: 76,
+    },
+  };
+
+  const PALETTE = {
+    forestBg: "#1a3123",
+    forestGrass: "#23402e",
+    grassLight: "#2d513a",
+    dirtClearing: "#5c4331",
+    dirtBorder: "#483324",
+    tileDirtA: "#6b4f3a",
+    tileDirtB: "#634834",
+    tileGrassA: "#30543b",
+    tileGrassB: "#2b4c35",
+    gridLine: "rgba(244, 201, 93, 0.14)",
+    pineTrunk: "#4a3222",
+    pineDark: "#14291d",
+    pineMid: "#1e3d2b",
+    pineLight: "#295239",
+    woodDark: "#4e3322",
+    woodMid: "#7a5236",
+    woodLight: "#a4744f",
+    roofDark: "#2d241e",
+    roofTrim: "#45372e",
+    warmYellow: "#f4c95d",
+    warmGlow: "#ffe699",
+    warmOrange: "#e68a38",
+    mistColor: "rgba(226, 238, 229, 0.11)",
+    validHighlight: "rgba(244, 201, 93, 0.32)",
+    invalidHighlight: "rgba(217, 107, 82, 0.42)",
+  };
+
+  const BUILDINGS = {
+    bobocabin: {
+      id: "bobocabin",
+      name: "Bobocabin",
+      cost: 500,
+      baseIncome: 140,
+      upkeep: 20,
+      capacity: 2,
+      isCabin: true,
+      description: "Kabin kayu sederhana dengan dinding cokelat dan atap segitiga.",
+    },
+    campfire: {
+      id: "campfire",
+      name: "Api Unggun",
+      cost: 150,
+      baseIncome: 0,
+      upkeep: 10,
+      capacity: 0,
+      bonusPerCabin: 20,
+      isCabin: false,
+      description: "Bonus +20/hari untuk tiap kabin di sekitarnya.",
+    },
+    bbq: {
+      id: "bbq",
+      name: "Area BBQ",
+      cost: 300,
+      baseIncome: 40,
+      upkeep: 15,
+      capacity: 0,
+      bonusPerCabin: 25,
+      isCabin: false,
+      description: "Pendapatan +40 & bonus +25/kabin sekitar.",
+    },
+    path: {
+      id: "path",
+      name: "Dek Kayu",
+      cost: 40,
+      baseIncome: 0,
+      upkeep: 0,
+      capacity: 0,
+      bonusPerCabin: 10,
+      orthogonalOnly: true,
+      isCabin: false,
+      description: "Jalan kayu rapi (+10/hari untuk kabin bersebelahan).",
+    },
+  };
+
+  // =========================================================================
+  // STATE GAME
+  // =========================================================================
+  const state = {
+    balance: INITIAL_BALANCE,
+    day: 1,
+    dayProgress: 0, // 0..1
+    profit: 0,
+    dayIncome: 0,
+    dayProfit: 0,
+    gameStatus: "playing", // "playing" | "won" | "lost"
+    lastDaySummary: null,
+    speed: 1, // 0 = pause, 1 = normal, 2 = fast
+    selectedTool: "bobocabin",
+    grid: [],
+    tileVariants: [],
+    pineTrees: [],
+    groundDetails: [],
+    mistClouds: [],
+    guests: [],
+    guestSpawnTimer: 2.2,
+    nextGuestId: 1,
+    staff: [],
+    nextStaffId: 1,
+    roleCounters: {
+      housekeeping: 0,
+      reception: 0,
+      room_service: 0,
+      gardener: 0,
+      technician: 0,
+    },
+    staffUiTimer: 0,
+    cabinPathSegments: [],
+    floatingTexts: [],
+    embers: [],
+    hoveredTile: null,
+    mouseX: 0,
+    mouseY: 0,
+    isPointerDown: false,
+    elapsedTime: 0,
+    viewport: {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      dpr: window.devicePixelRatio || 1,
+    },
+    board: {
+      x: 0,
+      y: 0,
+      size: 0,
+      tileSize: 0,
+    },
+  };
+
+  // =========================================================================
+  // REFERENSI DOM & STATE RENDERER THREE.JS (ISOMETRIK ORTOGRAFIS)
+  // =========================================================================
+  const canvas = document.getElementById("gameCanvas");
+  const floatingTextLayerEl = document.getElementById("floatingTextLayer");
+
+  const threeState = {
+    initialized: false,
+    renderer: null,
+    scene: null,
+    camera: null,
+    ambientLight: null,
+    hemiLight: null,
+    dirLight: null,
+    raycaster: null,
+    groundPlane: null,
+    ndcPointer: null,
+    rayHit: null,
+    projVec: null,
+    hoverGroup: null,
+    hoverFillMat: null,
+    hoverBorderMat: null,
+    pathsGroup: null,
+    buildingsGroup: null,
+    charactersGroup: null,
+    embersGroup: null,
+    buildingMeshes: [],
+    guestMeshes: new Map(),
+    staffMeshes: new Map(),
+    emberMeshes: [],
+    floatingEls: new Map(),
+    nextFloatId: 1,
+  };
+
+  const balanceEl = document.getElementById("balanceValue");
+  const dayEl = document.getElementById("dayValue");
+  const profitEl = document.getElementById("profitValue");
+  const guestEl = document.getElementById("guestValue");
+  const timeOfDayEl = document.getElementById("timeOfDayValue");
+  const dayProgressFillEl = document.getElementById("dayProgressFill");
+  const tileTooltipEl = document.getElementById("tileTooltip");
+  const toastContainerEl = document.getElementById("toastContainer");
+  const nextDayBtn = document.getElementById("nextDayBtn");
+  const newGameBtn = document.getElementById("newGameBtn");
+  const loadGameBtn = document.getElementById("loadGameBtn");
+  const staffCountEl = document.getElementById("staffCountValue");
+  const staffTotalWageEl = document.getElementById("staffTotalWage");
+  const staffListEl = document.getElementById("staffList");
+  const hireRoleButtons = Array.from(document.querySelectorAll("[data-hire-role]"));
+  const summaryTitleEl = document.getElementById("summaryTitle");
+  const summaryDetailEl = document.getElementById("summaryDetail");
+  const summaryIncomeEl = document.getElementById("summaryIncome");
+  const summaryExpenseEl = document.getElementById("summaryExpense");
+  const summaryProfitEl = document.getElementById("summaryProfit");
+  const gameOverOverlayEl = document.getElementById("gameOverOverlay");
+  const overlayCardEl = document.getElementById("overlayCard");
+  const overlayBadgeEl = document.getElementById("overlayBadge");
+  const overlayTitleEl = document.getElementById("overlayTitle");
+  const overlayDescEl = document.getElementById("overlayDesc");
+  const overlayDaysEl = document.getElementById("overlayDays");
+  const overlayBalanceEl = document.getElementById("overlayBalance");
+  const overlayProfitEl = document.getElementById("overlayProfit");
+  const restartGameBtn = document.getElementById("restartGameBtn");
+  const toolButtons = Array.from(document.querySelectorAll(".tool-btn"));
+  const speedButtons = Array.from(document.querySelectorAll(".speed-btn"));
+
+  // =========================================================================
+  // UTILITAS DETERMINISTIK (SEEDED RANDOM UNTUK DEKORASI KONSISTEN)
+  // =========================================================================
+  function mulberry32(seed) {
+    let a = seed;
+    return function () {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // =========================================================================
+  // INISIALISASI PETA, HUTAN PINUS, DAN KABUT
+  // =========================================================================
+  function initGrid() {
+    const rand = mulberry32(2026);
+    state.grid = [];
+    state.tileVariants = [];
+
+    for (let r = 0; r < GRID_SIZE; r++) {
+      const row = [];
+      const varRow = [];
+      for (let c = 0; c < GRID_SIZE; c++) {
+        row.push(null);
+        // Buat perpaduan tanah & rumput alami di dalam grid 10x10
+        const distFromCenter = Math.hypot(r - 4.5, c - 4.5);
+        const isDirt = distFromCenter < 3.1 + (rand() - 0.5) * 1.4;
+        varRow.push({
+          isDirt,
+          shade: (r + c) % 2,
+          tuftX: 0.2 + rand() * 0.6,
+          tuftY: 0.2 + rand() * 0.6,
+          hasDetail: rand() > 0.52,
+          detailRadius: 1.5 + rand() * 2.2,
+        });
+      }
+      state.grid.push(row);
+      state.tileVariants.push(varRow);
+    }
+  }
+
+  function generateForestDecor() {
+    const { width, height } = state.viewport;
+    const { x, y, size, tileSize } = state.board;
+    const rand = mulberry32(1337);
+
+    // Margin aman di sekitar grid agar pohon pinus hanya berada di luar grid
+    const clearingPad = Math.max(22, tileSize * 0.55);
+    const leftBound = x - clearingPad;
+    const rightBound = x + size + clearingPad;
+    const topBound = y - clearingPad;
+    const bottomBound = y + size + clearingPad;
+
+    // Area jalan masuk di bagian bawah tengah agar tidak tertutup pohon
+    const entranceHalfW = tileSize * 1.25;
+    const centerX = x + size / 2;
+
+    const pinePalettes = [
+      ["#12281b", "#1a3825", "#234a31", "#2c5a3d"],
+      ["#152d1f", "#1e3f2b", "#285238", "#326445"],
+      ["#102419", "#173323", "#1f442f", "#29543b"],
+      ["#183020", "#21422c", "#2c5539", "#366645"],
+    ];
+
+    state.pineTrees = [];
+    const targetTrees = Math.min(140, Math.max(55, Math.floor((width * height) / 14000)));
+
+    for (let i = 0; i < targetTrees * 3 && state.pineTrees.length < targetTrees; i++) {
+      const tx = rand() * width;
+      const ty = rand() * height;
+      const baseHalfW = Math.max(12, Math.min(25, tileSize * (0.3 + rand() * 0.24)));
+      const treeHeight = baseHalfW * (2.5 + rand() * 1.15);
+      const layers = rand() > 0.45 ? 4 : 3;
+
+      // Pastikan seluruh badan & pucuk pohon berada di luar area grid + padding
+      const insideClearing =
+        tx > leftBound - baseHalfW * 0.85 &&
+        tx < rightBound + baseHalfW * 0.85 &&
+        ty > topBound - baseHalfW * 0.3 &&
+        ty < bottomBound + treeHeight * 0.72;
+
+      const inEntrance =
+        ty > bottomBound - 10 && Math.abs(tx - centerX) < entranceHalfW + baseHalfW * 0.9;
+
+      if (insideClearing || inEntrance) continue;
+
+      // Cek jarak minimal antar pohon agar tidak terlalu menumpuk
+      let tooClose = false;
+      for (let j = 0; j < state.pineTrees.length; j++) {
+        const other = state.pineTrees[j];
+        if (Math.hypot(tx - other.x, ty - other.y) < (baseHalfW + other.baseHalfW) * 0.95) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) continue;
+
+      const paletteIdx = Math.floor(rand() * pinePalettes.length);
+      state.pineTrees.push({
+        x: tx,
+        y: ty,
+        baseHalfW,
+        height: treeHeight,
+        layers,
+        colors: pinePalettes[paletteIdx],
+        swayOffset: rand() * Math.PI * 2,
+      });
+    }
+
+    // Urutkan berdasarkan Y agar tumpang tindih pohon tampak alami
+    state.pineTrees.sort((a, b) => a.y - b.y);
+
+    // Detail rumput & batu kecil di luar grid
+    state.groundDetails = [];
+    for (let i = 0; i < 90; i++) {
+      const gx = rand() * width;
+      const gy = rand() * height;
+      if (gx > x && gx < x + size && gy > y && gy < y + size) continue;
+      state.groundDetails.push({
+        x: gx,
+        y: gy,
+        r: 2 + rand() * 4,
+        isDirt: rand() > 0.65,
+      });
+    }
+
+    // Lapisan kabut tipis Cikole yang melayang pelan
+    state.mistClouds = [];
+    const mistCount = 14;
+    for (let i = 0; i < mistCount; i++) {
+      state.mistClouds.push({
+        x: rand() * width,
+        y: rand() * height,
+        rx: 110 + rand() * 170,
+        ry: 38 + rand() * 62,
+        speed: 5 + rand() * 11,
+        alpha: 0.04 + rand() * 0.06,
+      });
+    }
+  }
+
+  function rebuildCabinPaths() {
+    const cabins = [];
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (cell && (cell.type === "bobocabin" || cell.type === "standard" || cell.type === "deluxe")) {
+          const center = tileToPixelCenter(r, c);
+          cabins.push({ r, c, x: center.x, y: center.y });
+        }
+      }
+    }
+
+    const segments = [];
+    if (cabins.length === 0) {
+      state.cabinPathSegments = segments;
+      if (threeState.initialized) syncCabinPaths3D();
+      return;
+    }
+
+    // Hubungkan kabin terbawah ke pintu masuk bawah grid
+    const gateTopX = state.board.x + state.board.size / 2;
+    const gateTopY = state.board.y + state.board.size + 4;
+    let closestToGate = cabins[0];
+    let bestGateDist = Infinity;
+    for (const cab of cabins) {
+      const d = Math.hypot(cab.x - gateTopX, cab.y - gateTopY);
+      if (d < bestGateDist) {
+        bestGateDist = d;
+        closestToGate = cab;
+      }
+    }
+    segments.push({ x1: gateTopX, y1: gateTopY, x2: gateTopX, y2: closestToGate.y });
+    segments.push({ x1: gateTopX, y1: closestToGate.y, x2: closestToGate.x, y2: closestToGate.y });
+
+    // Hubungkan setiap kabin lainnya ke kabin terdekat yang sudah terhubung (minimum spanning tree)
+    const connected = [closestToGate];
+    const remaining = cabins.filter((c) => c !== closestToGate);
+    while (remaining.length > 0) {
+      let bestPair = null;
+      let bestDist = Infinity;
+      let bestRemIdx = 0;
+
+      for (let i = 0; i < remaining.length; i++) {
+        const a = remaining[i];
+        for (const b of connected) {
+          const d = Math.hypot(a.x - b.x, a.y - b.y);
+          if (d < bestDist) {
+            bestDist = d;
+            bestPair = { a, b };
+            bestRemIdx = i;
+          }
+        }
+      }
+
+      if (bestPair) {
+        // Jalur tanah berbentuk siku halus mengikuti grid
+        segments.push({ x1: bestPair.b.x, y1: bestPair.b.y, x2: bestPair.a.x, y2: bestPair.b.y });
+        segments.push({ x1: bestPair.a.x, y1: bestPair.b.y, x2: bestPair.a.x, y2: bestPair.a.y });
+        connected.push(bestPair.a);
+        remaining.splice(bestRemIdx, 1);
+      } else {
+        break;
+      }
+    }
+
+    state.cabinPathSegments = segments;
+    if (threeState.initialized) syncCabinPaths3D();
+  }
+
+  // =========================================================================
+  // RESIZE & SCALING CANVAS THREE.JS (devicePixelRatio + KAMERA ORTOGRAFIS)
+  // =========================================================================
+  function resizeCanvas() {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    state.viewport.width = width;
+    state.viewport.height = height;
+    state.viewport.dpr = dpr;
+
+    // Pertahankan koordinat logika board agar logika tamu & staf tidak berubah
+    const topMargin = width < 720 ? 136 : 100;
+    const bottomMargin = width < 720 ? 96 : 114;
+    const sideMargin = width < 720 ? 20 : 48;
+
+    const availW = Math.max(220, width - sideMargin * 2);
+    const availH = Math.max(220, height - topMargin - bottomMargin);
+    const boardSize = Math.floor(Math.min(availW, availH, 580));
+    const tileSize = Math.floor(boardSize / GRID_SIZE);
+    const exactSize = tileSize * GRID_SIZE;
+
+    state.board.tileSize = tileSize;
+    state.board.size = exactSize;
+    state.board.x = Math.floor((width - exactSize) / 2);
+    state.board.y = Math.floor(topMargin + (availH - exactSize) / 2);
+
+    if (threeState.initialized && threeState.renderer && threeState.camera) {
+      const aspect = width / Math.max(1, height);
+      const frustumSize = width < 720 ? 16.5 : 13.8;
+      threeState.camera.left = (-frustumSize * aspect) / 2;
+      threeState.camera.right = (frustumSize * aspect) / 2;
+      threeState.camera.top = frustumSize / 2;
+      threeState.camera.bottom = -frustumSize / 2;
+      threeState.camera.updateProjectionMatrix();
+
+      threeState.renderer.setPixelRatio(dpr);
+      threeState.renderer.setSize(width, height, false);
+    }
+
+    generateForestDecor();
+    rebuildCabinPaths();
+    syncGuestsToBoard();
+    syncStaffToBoard();
+  }
+
+  // =========================================================================
+  // LOGIKA EKONOMI & SIMULASI HOTEL BOBOCABIN
+  // =========================================================================
+  function getNeighbors(r, c, includeDiagonals = true) {
+    const results = [];
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (dr === 0 && dc === 0) continue;
+        if (!includeDiagonals && Math.abs(dr) + Math.abs(dc) > 1) continue;
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr >= 0 && nr < GRID_SIZE && nc >= 0 && nc < GRID_SIZE) {
+          results.push({ r: nr, c: nc, cell: state.grid[nr][nc] });
+        }
+      }
+    }
+    return results;
+  }
+
+  function calculateTileDailyNet(r, c) {
+    const cell = state.grid[r][c];
+    if (!cell) return { income: 0, upkeep: 0, bonus: 0, net: 0 };
+
+    const def = BUILDINGS[cell.type];
+    let bonus = 0;
+
+    if (def.isCabin) {
+      const allNeighbors = getNeighbors(r, c, true);
+      for (const n of allNeighbors) {
+        if (!n.cell) continue;
+        const nDef = BUILDINGS[n.cell.type];
+        if (!nDef.bonusPerCabin) continue;
+        if (nDef.orthogonalOnly) {
+          const isOrtho = Math.abs(n.r - r) + Math.abs(n.c - c) === 1;
+          if (isOrtho) bonus += nDef.bonusPerCabin;
+        } else {
+          bonus += nDef.bonusPerCabin;
+        }
+      }
+    }
+
+    const income = def.baseIncome + bonus;
+    const upkeep = def.upkeep;
+    return {
+      income,
+      upkeep,
+      bonus,
+      net: income - upkeep,
+    };
+  }
+
+  function tileToPixelCenter(r, c) {
+    return {
+      x: state.board.x + (c + 0.5) * state.board.tileSize,
+      y: state.board.y + (r + 0.5) * state.board.tileSize,
+    };
+  }
+
+  function getEntrancePoint() {
+    return {
+      x: state.board.x + state.board.size / 2,
+      y: state.viewport.height + 10,
+    };
+  }
+
+  function getEntranceGatePoint() {
+    return {
+      x: state.board.x + state.board.size / 2,
+      y: state.board.y + state.board.size + Math.max(16, state.board.tileSize * 0.38),
+    };
+  }
+
+  function findCleanCabin() {
+    const cleanCabins = [];
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (
+          cell &&
+          cell.type === "bobocabin" &&
+          cell.status === "clean" &&
+          !cell.isBroken &&
+          cell.reservedBy === null
+        ) {
+          cleanCabins.push({ r, c, cell });
+        }
+      }
+    }
+    if (cleanCabins.length === 0) return null;
+    return cleanCabins[Math.floor(Math.random() * cleanCabins.length)];
+  }
+
+  function spawnGuest() {
+    const start = getEntrancePoint();
+    const jitterX = (Math.random() - 0.5) * Math.max(14, state.board.tileSize * 0.5);
+    const guestColors = ["#f4c95d", "#e8a87c", "#9cc5a1", "#e6d3a7", "#f2b880"];
+    const id = state.nextGuestId++;
+    const available = findCleanCabin();
+
+    if (available) {
+      available.cell.reservedBy = id;
+      const targetPos = tileToPixelCenter(available.r, available.c);
+      state.guests.push({
+        id,
+        x: start.x + jitterX,
+        y: start.y,
+        targetX: targetPos.x,
+        targetY: targetPos.y,
+        speed: 68 + Math.random() * 24,
+        state: "to_cabin",
+        cabin: { r: available.r, c: available.c },
+        stayDuration: 0,
+        stayTimer: 0,
+        waitTimer: 0,
+        paid: false,
+        color: guestColors[Math.floor(Math.random() * guestColors.length)],
+        bobPhase: Math.random() * Math.PI * 2,
+      });
+    } else {
+      // Tidak ada kabin kosong & bersih -> tamu datang ke gerbang lalu pergi tanpa membayar
+      const gate = getEntranceGatePoint();
+      state.guests.push({
+        id,
+        x: start.x + jitterX,
+        y: start.y,
+        targetX: gate.x + jitterX * 0.5,
+        targetY: gate.y,
+        speed: 65 + Math.random() * 20,
+        state: "to_entrance",
+        cabin: null,
+        stayDuration: 0,
+        stayTimer: 0,
+        waitTimer: 0,
+        paid: false,
+        color: "#b7c4ba",
+        bobPhase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  function releaseGuestFromTile(r, c) {
+    const exit = getEntrancePoint();
+    for (const g of state.guests) {
+      if (g.cabin && g.cabin.r === r && g.cabin.c === c) {
+        g.cabin = null;
+        g.state = "leaving";
+        g.targetX = exit.x;
+        g.targetY = exit.y + 16;
+      }
+    }
+  }
+
+  function syncGuestsToBoard() {
+    const exit = getEntrancePoint();
+    const gate = getEntranceGatePoint();
+    for (const g of state.guests) {
+      if (g.cabin) {
+        const pos = tileToPixelCenter(g.cabin.r, g.cabin.c);
+        g.targetX = pos.x;
+        g.targetY = pos.y;
+        if (g.state === "staying") {
+          g.x = pos.x;
+          g.y = pos.y;
+        }
+      } else if (g.state === "to_entrance") {
+        g.targetX = gate.x;
+        g.targetY = gate.y;
+      } else if (g.state === "leaving") {
+        g.targetX = exit.x;
+        g.targetY = exit.y + 16;
+      }
+    }
+  }
+
+  // =========================================================================
+  // STAF HOUSEKEEPING (REKRUT 300, GAJI 50/HARI)
+  // =========================================================================
+  function getStaffStandbyPoint(index) {
+    const gate = getEntranceGatePoint();
+    const spread = ((index % 5) - 2) * 20;
+    return {
+      x: gate.x + spread,
+      y: gate.y - 4,
+    };
+  }
+
+  function findDirtyCabin(fromX, fromY) {
+    let best = null;
+    let bestDist = Infinity;
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (
+          cell &&
+          cell.type === "bobocabin" &&
+          cell.status === "dirty" &&
+          cell.assignedStaffId === null
+        ) {
+          const pos = tileToPixelCenter(r, c);
+          const dist = Math.hypot(pos.x - fromX, pos.y - fromY);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = { r, c, cell, pos };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  function findOccupiedCabinForService(fromX, fromY) {
+    let best = null;
+    let bestDist = Infinity;
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (
+          cell &&
+          cell.type === "bobocabin" &&
+          cell.status === "occupied" &&
+          !cell.roomServiceDelivered &&
+          cell.assignedServiceStaffId === null
+        ) {
+          const pos = tileToPixelCenter(r, c);
+          const dist = Math.hypot(pos.x - fromX, pos.y - fromY);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = { r, c, cell, pos };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  function findBrokenCabin(fromX, fromY) {
+    let best = null;
+    let bestDist = Infinity;
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (
+          cell &&
+          cell.type === "bobocabin" &&
+          cell.isBroken &&
+          cell.assignedTechId === null
+        ) {
+          const pos = tileToPixelCenter(r, c);
+          const dist = Math.hypot(pos.x - fromX, pos.y - fromY);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = { r, c, cell, pos };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  function getOutdoorGardenPoint() {
+    const { x, y, size, tileSize } = state.board;
+    const pad = Math.max(24, tileSize * 0.65);
+    const side = Math.floor(Math.random() * 4);
+    if (side === 0) {
+      return { x: x + Math.random() * size, y: Math.max(24, y - pad) };
+    }
+    if (side === 1) {
+      return { x: x + size + pad, y: y + Math.random() * size };
+    }
+    if (side === 2) {
+      return { x: x + Math.random() * size, y: Math.min(state.viewport.height - 96, y + size + pad) };
+    }
+    return { x: Math.max(24, x - pad), y: y + Math.random() * size };
+  }
+
+  function getReceptionCount() {
+    let count = 0;
+    for (const s of state.staff) {
+      if (s.role === "reception") count++;
+    }
+    return count;
+  }
+
+  function getTotalStaffDailyWage() {
+    let total = 0;
+    for (const s of state.staff) {
+      total += s.wage;
+    }
+    return total;
+  }
+
+  function hireStaff(roleId = "housekeeping") {
+    if (state.gameStatus !== "playing") return;
+    const roleDef = STAFF_ROLES[roleId];
+    if (!roleDef) return;
+
+    if (state.balance < roleDef.cost) {
+      showToast(
+        `Saldo tidak cukup! Butuh ${roleDef.cost} untuk merekrut ${roleDef.label}.`,
+        true
+      );
+      return;
+    }
+
+    state.balance -= roleDef.cost;
+    const id = state.nextStaffId++;
+    state.roleCounters[roleId] = (state.roleCounters[roleId] || 0) + 1;
+    const standby = getStaffStandbyPoint(state.staff.length);
+
+    const member = {
+      id,
+      role: roleId,
+      roleLabel: roleDef.label,
+      name: `${roleDef.label} #${state.roleCounters[roleId]}`,
+      wage: roleDef.wage,
+      color: roleDef.color,
+      x: standby.x,
+      y: standby.y,
+      targetX: standby.x,
+      targetY: standby.y,
+      speed: roleDef.speed,
+      state: "idle", // "idle" | "moving" | "working"
+      statusLabel: "Siaga",
+      cabin: null,
+      workTimer: 0,
+      workDuration: CLEANING_DURATION_SEC,
+      idleCooldown: 0.4,
+      bobPhase: Math.random() * Math.PI * 2,
+    };
+
+    state.staff.push(member);
+    addFloatingText(standby.x, standby.y - 12, `-${roleDef.cost}`, "#f5cba7");
+    showToast(`${member.name} direkrut! Biaya ${roleDef.cost}, gaji ${roleDef.wage}/hari.`);
+    updateHUD();
+    updateStaffPanel();
+  }
+
+  function releaseStaffFromTile(r, c) {
+    for (let i = 0; i < state.staff.length; i++) {
+      const s = state.staff[i];
+      if (s.cabin && s.cabin.r === r && s.cabin.c === c) {
+        s.cabin = null;
+        s.state = "idle";
+        s.statusLabel = "Siaga";
+        s.workTimer = 0;
+        const standby = getStaffStandbyPoint(i);
+        s.targetX = standby.x;
+        s.targetY = standby.y;
+      }
+    }
+    updateStaffPanel();
+  }
+
+  function syncStaffToBoard() {
+    for (let i = 0; i < state.staff.length; i++) {
+      const s = state.staff[i];
+      if (s.cabin) {
+        const pos = tileToPixelCenter(s.cabin.r, s.cabin.c);
+        s.targetX = pos.x;
+        s.targetY = pos.y;
+        if (s.state === "working") {
+          s.x = pos.x;
+          s.y = pos.y;
+        }
+      } else if (s.role !== "gardener" || s.state === "idle") {
+        const standby = getStaffStandbyPoint(i);
+        s.targetX = standby.x;
+        s.targetY = standby.y;
+      }
+    }
+  }
+
+  function updateStaffPanel() {
+    if (!staffCountEl || !staffListEl) return;
+    staffCountEl.textContent = `${state.staff.length} Staf`;
+    if (staffTotalWageEl) {
+      staffTotalWageEl.textContent = `Total gaji: ${getTotalStaffDailyWage()}/hari`;
+    }
+
+    if (state.staff.length === 0) {
+      staffListEl.innerHTML = '<li class="staff-empty">Belum ada staf direkrut.</li>';
+      return;
+    }
+
+    let html = "";
+    for (const s of state.staff) {
+      let statusText = s.statusLabel || "Siaga";
+      if (s.state === "working" && s.workDuration > 0 && s.role !== "reception") {
+        const pct = Math.min(
+          100,
+          Math.max(0, Math.round((1 - s.workTimer / s.workDuration) * 100))
+        );
+        statusText = `${s.statusLabel} ${pct}%`;
+      }
+
+      html += `<li class="staff-item">
+        <span class="staff-name-wrap">
+          <span class="staff-dot role-${s.role}"></span>
+          <span>${s.name}</span>
+        </span>
+        <span class="staff-status-text ${s.state}">${statusText}</span>
+      </li>`;
+    }
+    staffListEl.innerHTML = html;
+  }
+
+  function updateDailySummaryCard() {
+    if (!summaryTitleEl) return;
+    const summary = state.lastDaySummary;
+
+    if (!summary) {
+      summaryTitleEl.textContent = "Ringkasan Harian";
+      summaryDetailEl.textContent = "Menunggu akhir Hari 1";
+      summaryIncomeEl.textContent = "+0";
+      summaryExpenseEl.textContent = "-0";
+      summaryProfitEl.textContent = "+0";
+      summaryProfitEl.classList.remove("positive", "negative");
+      return;
+    }
+
+    summaryTitleEl.textContent = `Ringkasan Hari ${summary.day}`;
+    summaryDetailEl.textContent = `Gaji ${summary.staffWages} · Rawat ${summary.cabinMaintenance}`;
+    summaryIncomeEl.textContent = `+${summary.income}`;
+    summaryExpenseEl.textContent = `-${summary.expense}`;
+
+    const sign = summary.profit >= 0 ? "+" : "";
+    summaryProfitEl.textContent = `${sign}${summary.profit}`;
+    summaryProfitEl.classList.remove("positive", "negative");
+    if (summary.profit > 0) summaryProfitEl.classList.add("positive");
+    else if (summary.profit < 0) summaryProfitEl.classList.add("negative");
+  }
+
+  function showEndGameOverlay(status) {
+    state.gameStatus = status;
+    const isWin = status === "won";
+
+    overlayCardEl.classList.remove("won", "lost");
+    overlayCardEl.classList.add(status);
+    overlayBadgeEl.textContent = isWin ? "MENANG" : "KALAH";
+    overlayTitleEl.textContent = isWin ? "Selamat, Kamu Menang!" : "Resort Bangkrut!";
+    overlayDescEl.textContent = isWin
+      ? `Profit total Bobocabin Cikole mencapai target ${WIN_TOTAL_PROFIT.toLocaleString("id-ID")}!`
+      : "Saldo resort turun di bawah 0 setelah memotong gaji staf dan biaya perawatan.";
+
+    overlayDaysEl.textContent = state.day;
+    overlayBalanceEl.textContent = Math.round(state.balance).toLocaleString("id-ID");
+    overlayProfitEl.textContent = `${state.profit >= 0 ? "+" : ""}${state.profit.toLocaleString("id-ID")}`;
+
+    gameOverOverlayEl.classList.remove("hidden");
+  }
+
+  function checkWinLose() {
+    if (state.gameStatus !== "playing") return true;
+
+    if (state.balance < 0) {
+      showEndGameOverlay("lost");
+      return true;
+    }
+
+    if (state.profit >= WIN_TOTAL_PROFIT) {
+      showEndGameOverlay("won");
+      return true;
+    }
+
+    return false;
+  }
+
+  // =========================================================================
+  // SIMPAN & MUAT PROGRES (localStorage)
+  // =========================================================================
+  function hasSavedProgress() {
+    try {
+      return Boolean(window.localStorage.getItem(SAVE_STORAGE_KEY));
+    } catch {
+      return false;
+    }
+  }
+
+  function updateSaveButtons() {
+    if (!loadGameBtn) return;
+    const saved = hasSavedProgress();
+    loadGameBtn.classList.toggle("has-save", saved);
+    loadGameBtn.classList.toggle("no-save", !saved);
+    loadGameBtn.title = saved
+      ? "Muat progres terakhir dari localStorage"
+      : "Belum ada progres tersimpan di localStorage";
+  }
+
+  function saveProgress() {
+    try {
+      const serializedGrid = [];
+      for (let r = 0; r < GRID_SIZE; r++) {
+        const row = [];
+        for (let c = 0; c < GRID_SIZE; c++) {
+          const cell = state.grid[r][c];
+          row.push(
+            cell
+              ? {
+                  type: cell.type,
+                  cabinType: cell.cabinType || (cell.type === "deluxe" ? "deluxe" : "standard"),
+                  status: cell.status,
+                  isBroken: Boolean(cell.isBroken),
+                  useCount: cell.useCount || 0,
+                  reservedBy: cell.reservedBy ?? null,
+                  assignedStaffId: cell.assignedStaffId ?? null,
+                  assignedServiceStaffId: cell.assignedServiceStaffId ?? null,
+                  assignedTechId: cell.assignedTechId ?? null,
+                  roomServiceDelivered: Boolean(cell.roomServiceDelivered),
+                  stayProgress: cell.stayProgress || 0,
+                  cleanProgress: cell.cleanProgress || 0,
+                  repairProgress: cell.repairProgress || 0,
+                }
+              : null
+          );
+        }
+        serializedGrid.push(row);
+      }
+
+      const payload = {
+        version: 1,
+        savedAt: Date.now(),
+        balance: state.balance,
+        day: state.day,
+        dayProgress: state.dayProgress,
+        profit: state.profit,
+        dayIncome: state.dayIncome,
+        dayProfit: state.dayProfit,
+        gameStatus: state.gameStatus,
+        lastDaySummary: state.lastDaySummary,
+        guestSpawnTimer: state.guestSpawnTimer,
+        nextGuestId: state.nextGuestId,
+        nextStaffId: state.nextStaffId,
+        roleCounters: { ...state.roleCounters },
+        grid: serializedGrid,
+        staff: state.staff.map((s) => ({
+          id: s.id,
+          role: s.role,
+          roleLabel: s.roleLabel,
+          name: s.name,
+          wage: s.wage,
+          color: s.color,
+          speed: s.speed,
+          state: s.state,
+          statusLabel: s.statusLabel,
+          cabin: s.cabin ? { r: s.cabin.r, c: s.cabin.c } : null,
+          workTimer: s.workTimer,
+          workDuration: s.workDuration,
+          idleCooldown: s.idleCooldown,
+          x: s.x,
+          y: s.y,
+          targetX: s.targetX,
+          targetY: s.targetY,
+        })),
+        guests: state.guests.map((g) => ({
+          id: g.id,
+          state: g.state,
+          cabin: g.cabin ? { r: g.cabin.r, c: g.cabin.c } : null,
+          stayDuration: g.stayDuration,
+          stayTimer: g.stayTimer,
+          waitTimer: g.waitTimer,
+          paid: Boolean(g.paid),
+          color: g.color,
+          speed: g.speed,
+          x: g.x,
+          y: g.y,
+          targetX: g.targetX,
+          targetY: g.targetY,
+        })),
+      };
+
+      window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
+      updateSaveButtons();
+    } catch {
+      // Abaikan jika localStorage tidak tersedia
+    }
+  }
+
+  function loadProgress() {
+    let raw = null;
+    try {
+      raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
+    } catch {
+      raw = null;
+    }
+
+    if (!raw) {
+      showToast("Belum ada progres tersimpan di localStorage.", true);
+      updateSaveButtons();
+      return false;
+    }
+
+    let data = null;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      showToast("Data simpanan rusak dan tidak bisa dimuat.", true);
+      return false;
+    }
+
+    if (!data || !Array.isArray(data.grid) || data.grid.length !== GRID_SIZE) {
+      showToast("Format data simpanan tidak valid.", true);
+      return false;
+    }
+
+    state.balance = typeof data.balance === "number" ? data.balance : INITIAL_BALANCE;
+    state.day = typeof data.day === "number" ? data.day : 1;
+    state.dayProgress = typeof data.dayProgress === "number" ? data.dayProgress : 0;
+    state.profit = typeof data.profit === "number" ? data.profit : 0;
+    state.dayIncome = typeof data.dayIncome === "number" ? data.dayIncome : 0;
+    state.dayProfit = typeof data.dayProfit === "number" ? data.dayProfit : 0;
+    state.gameStatus = data.gameStatus || "playing";
+    state.lastDaySummary = data.lastDaySummary || null;
+    state.guestSpawnTimer = typeof data.guestSpawnTimer === "number" ? data.guestSpawnTimer : 2.2;
+    state.nextGuestId = typeof data.nextGuestId === "number" ? data.nextGuestId : 1;
+    state.nextStaffId = typeof data.nextStaffId === "number" ? data.nextStaffId : 1;
+    state.roleCounters = {
+      housekeeping: 0,
+      reception: 0,
+      room_service: 0,
+      gardener: 0,
+      technician: 0,
+      ...(data.roleCounters || {}),
+    };
+
+    // Pulihkan grid kabin & bangunan
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const savedCell = data.grid[r] ? data.grid[r][c] : null;
+        state.grid[r][c] = savedCell
+          ? {
+              type: savedCell.type,
+              cabinType: savedCell.cabinType || (savedCell.type === "deluxe" ? "deluxe" : "standard"),
+              builtAt: state.elapsedTime,
+              popScale: 1,
+              status: savedCell.status ?? null,
+              isBroken: Boolean(savedCell.isBroken),
+              useCount: savedCell.useCount || 0,
+              reservedBy: savedCell.reservedBy ?? null,
+              assignedStaffId: savedCell.assignedStaffId ?? null,
+              assignedServiceStaffId: savedCell.assignedServiceStaffId ?? null,
+              assignedTechId: savedCell.assignedTechId ?? null,
+              roomServiceDelivered: Boolean(savedCell.roomServiceDelivered),
+              stayProgress: savedCell.stayProgress || 0,
+              cleanProgress: savedCell.cleanProgress || 0,
+              repairProgress: savedCell.repairProgress || 0,
+            }
+          : null;
+      }
+    }
+
+    // Pulihkan staf
+    state.staff = Array.isArray(data.staff)
+      ? data.staff.map((s) => ({
+          ...s,
+          bobPhase: Math.random() * Math.PI * 2,
+        }))
+      : [];
+
+    // Pulihkan tamu
+    state.guests = Array.isArray(data.guests)
+      ? data.guests.map((g) => ({
+          ...g,
+          bobPhase: Math.random() * Math.PI * 2,
+        }))
+      : [];
+
+    state.floatingTexts = [];
+    state.embers = [];
+    rebuildCabinPaths();
+    syncGuestsToBoard();
+    syncStaffToBoard();
+
+    if (state.gameStatus === "won" || state.gameStatus === "lost") {
+      showEndGameOverlay(state.gameStatus);
+    } else {
+      gameOverOverlayEl.classList.add("hidden");
+    }
+
+    updateHUD();
+    updateStaffPanel();
+    updateDailySummaryCard();
+    updateSaveButtons();
+    showToast(`Progres Hari ${state.day} berhasil dimuat!`);
+    return true;
+  }
+
+  function restartGame() {
+    state.balance = INITIAL_BALANCE;
+    state.day = 1;
+    state.dayProgress = 0;
+    state.profit = 0;
+    state.dayIncome = 0;
+    state.dayProfit = 0;
+    state.gameStatus = "playing";
+    state.lastDaySummary = null;
+    state.guests = [];
+    state.staff = [];
+    state.floatingTexts = [];
+    state.embers = [];
+    state.guestSpawnTimer = 2.2;
+    state.nextGuestId = 1;
+    state.nextStaffId = 1;
+    state.roleCounters = {
+      housekeeping: 0,
+      reception: 0,
+      room_service: 0,
+      gardener: 0,
+      technician: 0,
+    };
+    state.staffUiTimer = 0;
+
+    initGrid();
+    rebuildCabinPaths();
+    setSpeed(1);
+    selectTool("bobocabin");
+    gameOverOverlayEl.classList.add("hidden");
+    updateHUD();
+    updateStaffPanel();
+    updateDailySummaryCard();
+    updateSaveButtons();
+    showToast("Permainan baru dimulai! Capai profit total 5.000.");
+  }
+
+  function countCabins() {
+    let count = 0;
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (cell && cell.type === "bobocabin") count++;
+      }
+    }
+    return count;
+  }
+
+  function completeDay() {
+    if (state.gameStatus !== "playing") return;
+
+    const finishedDay = state.day;
+    const dailyIncome = state.dayIncome;
+    const staffWages = getTotalStaffDailyWage();
+    const cabinMaintenance = countCabins() * CABIN_DAILY_MAINTENANCE;
+    const dailyExpense = staffWages + cabinMaintenance;
+    const dailyProfit = dailyIncome - dailyExpense;
+
+    if (dailyExpense > 0) {
+      state.balance -= dailyExpense;
+      state.profit -= dailyExpense;
+    }
+
+    state.lastDaySummary = {
+      day: finishedDay,
+      income: dailyIncome,
+      staffWages,
+      cabinMaintenance,
+      expense: dailyExpense,
+      profit: dailyProfit,
+    };
+
+    updateDailySummaryCard();
+
+    const profitSign = dailyProfit >= 0 ? "+" : "";
+    showToast(
+      `Hari ${finishedDay} · Masuk +${dailyIncome} · Keluar -${dailyExpense} · Profit ${profitSign}${dailyProfit} (Tersimpan)`,
+      dailyProfit < 0
+    );
+
+    if (checkWinLose()) {
+      updateHUD();
+      saveProgress();
+      return;
+    }
+
+    state.day += 1;
+    state.dayProgress = 0;
+    state.dayIncome = 0;
+    state.dayProfit = 0;
+    updateHUD();
+    saveProgress();
+  }
+
+  // =========================================================================
+  // INTERAKSI BANGUN & BONGKAR
+  // =========================================================================
+  function interactWithTile(r, c) {
+    if (state.gameStatus !== "playing") return;
+    if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) return;
+    const existing = state.grid[r][c];
+    const tool = state.selectedTool;
+
+    if (tool === "demolish") {
+      if (!existing) return;
+      releaseGuestFromTile(r, c);
+      releaseStaffFromTile(r, c);
+      const refund = Math.floor(BUILDINGS[existing.type].cost * 0.5);
+      state.grid[r][c] = null;
+      state.balance += refund;
+
+      const pos = tileToPixelCenter(r, c);
+      addFloatingText(pos.x, pos.y, `+${refund}`, PALETTE.warmGlow);
+      rebuildCabinPaths();
+      updateHUD();
+      return;
+    }
+
+    const def = BUILDINGS[tool];
+    if (!def) return;
+
+    if (existing) {
+      showToast("Sel sudah terisi! Pilih sel kosong untuk membangun.", true);
+      return;
+    }
+
+    if (state.balance < def.cost) {
+      showToast(`Saldo tidak cukup! Butuh ${def.cost} untuk membangun ${def.name}.`, true);
+      return;
+    }
+
+    state.balance -= def.cost;
+    state.grid[r][c] = {
+      type: tool,
+      cabinType: def.isCabin ? "standard" : null,
+      builtAt: state.elapsedTime,
+      popScale: 0.4,
+      status: def.isCabin ? "clean" : null,
+      isBroken: false,
+      useCount: 0,
+      reservedBy: null,
+      assignedStaffId: null,
+      assignedServiceStaffId: null,
+      assignedTechId: null,
+      roomServiceDelivered: false,
+      stayProgress: 0,
+      cleanProgress: 0,
+      repairProgress: 0,
+    };
+
+    const pos = tileToPixelCenter(r, c);
+    addFloatingText(pos.x, pos.y - 6, `-${def.cost}`, "#f5cba7");
+    rebuildCabinPaths();
+    updateHUD();
+  }
+
+  function addFloatingText(x, y, text, color) {
+    state.floatingTexts.push({
+      x,
+      y,
+      text,
+      color,
+      life: 1.4,
+      maxLife: 1.4,
+    });
+  }
+
+  function showToast(message, isError = false) {
+    const toast = document.createElement("div");
+    toast.className = `toast${isError ? " error" : ""}`;
+    toast.textContent = message;
+    toastContainerEl.appendChild(toast);
+
+    // Batasi maksimal 3 toast agar layar tetap bersih
+    while (toastContainerEl.children.length > 3) {
+      toastContainerEl.removeChild(toastContainerEl.firstChild);
+    }
+
+    setTimeout(() => {
+      toast.remove();
+    }, 2650);
+  }
+
+  // =========================================================================
+  // UPDATE HUD DOM
+  // =========================================================================
+  function getTimeOfDayLabel(progress) {
+    if (progress < 0.25) return "Pagi Berkabut";
+    if (progress < 0.55) return "Siang Sejuk";
+    if (progress < 0.78) return "Sore Hangat";
+    return "Malam Cikole";
+  }
+
+  function updateHUD() {
+    balanceEl.textContent = Math.round(state.balance).toLocaleString("id-ID");
+    dayEl.textContent = state.day;
+
+    const profit = state.profit;
+    profitEl.textContent = `${profit >= 0 ? "+" : ""}${profit}`;
+    profitEl.classList.remove("positive", "negative", "neutral");
+    if (profit > 0) profitEl.classList.add("positive");
+    else if (profit < 0) profitEl.classList.add("negative");
+    else profitEl.classList.add("neutral");
+
+    let cleanCount = 0;
+    let dirtyCount = 0;
+    let brokenCount = 0;
+    let stayingCount = 0;
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (cell && cell.type === "bobocabin") {
+          if (cell.isBroken) brokenCount++;
+          if (cell.status === "clean" && !cell.isBroken) cleanCount++;
+          else if (cell.status === "dirty") dirtyCount++;
+          else if (cell.status === "occupied") stayingCount++;
+        }
+      }
+    }
+
+    let guestSummary = `Tamu: ${stayingCount} · Bersih: ${cleanCount}`;
+    if (dirtyCount > 0) guestSummary += ` · Kotor: ${dirtyCount}`;
+    if (brokenCount > 0) guestSummary += ` · Rusak: ${brokenCount}`;
+    guestEl.textContent = guestSummary;
+    timeOfDayEl.textContent = getTimeOfDayLabel(state.dayProgress);
+    dayProgressFillEl.style.width = `${Math.floor(state.dayProgress * 100)}%`;
+  }
+
+  function updateTooltip() {
+    if (!state.hoveredTile) {
+      tileTooltipEl.classList.add("hidden");
+      return;
+    }
+
+    const { r, c } = state.hoveredTile;
+    const cell = state.grid[r][c];
+
+    if (!cell) {
+      tileTooltipEl.classList.add("hidden");
+      return;
+    }
+
+    const def = BUILDINGS[cell.type];
+    let html = `<strong>${def.name}</strong><br/>`;
+    if (def.isCabin) {
+      let statusLabel = "Bersih & Kosong";
+      if (cell.status === "occupied") statusLabel = "Sedang Dihuni Tamu";
+      else if (cell.status === "dirty") statusLabel = "Kotor (Setelah Check-out)";
+      html += `Status: <strong>${statusLabel}</strong><br/>`;
+      if (cell.isBroken) {
+        html += `Kondisi: <strong style="color:#6ea8fe">Rusak (Butuh Technician)</strong><br/>`;
+      }
+      html += `Bayar Check-out: +${GUEST_PAYMENT}`;
+    } else {
+      html += `${def.description}`;
+    }
+
+    tileTooltipEl.innerHTML = html;
+    tileTooltipEl.classList.remove("hidden");
+
+    const pad = 16;
+    const tipX = Math.min(state.mouseX + pad, state.viewport.width - 230);
+    const tipY = Math.max(12, state.mouseY - 76);
+    tileTooltipEl.style.left = `${tipX}px`;
+    tileTooltipEl.style.top = `${tipY}px`;
+  }
+
+  function updateGuests(dt) {
+    if (state.speed <= 0) return;
+
+    const scaledDt = dt * state.speed;
+    const receptionCount = getReceptionCount();
+    // Staf reception mempercepat proses kedatangan & jalan check-in tamu
+    const checkInSpeedMult = 1 + Math.min(1.0, receptionCount * 0.3);
+
+    // 1. Spawn tamu baru secara acak setiap beberapa detik
+    state.guestSpawnTimer -= scaledDt * (1 + Math.min(0.45, receptionCount * 0.15));
+    if (state.guestSpawnTimer <= 0) {
+      spawnGuest();
+      state.guestSpawnTimer =
+        GUEST_SPAWN_MIN_SEC + Math.random() * (GUEST_SPAWN_MAX_SEC - GUEST_SPAWN_MIN_SEC);
+    }
+
+    // 2. Update status dan pergerakan setiap tamu
+    const exit = getEntrancePoint();
+    for (let i = state.guests.length - 1; i >= 0; i--) {
+      const g = state.guests[i];
+
+      if (g.state === "to_cabin") {
+        // Pastikan kabin masih ada dan tidak rusak
+        const cell = g.cabin ? state.grid[g.cabin.r][g.cabin.c] : null;
+        if (!cell || cell.type !== "bobocabin" || cell.isBroken) {
+          if (cell && cell.reservedBy === g.id) cell.reservedBy = null;
+          g.cabin = null;
+          g.state = "leaving";
+          g.targetX = exit.x;
+          g.targetY = exit.y + 16;
+          continue;
+        }
+
+        const dx = g.targetX - g.x;
+        const dy = g.targetY - g.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < 4) {
+          // Check-in ke kabin
+          g.x = g.targetX;
+          g.y = g.targetY;
+          g.state = "staying";
+          g.stayDuration =
+            GUEST_STAY_MIN_SEC + Math.random() * (GUEST_STAY_MAX_SEC - GUEST_STAY_MIN_SEC);
+          g.stayTimer = g.stayDuration;
+          cell.status = "occupied";
+          cell.stayProgress = 0;
+          cell.roomServiceDelivered = false;
+          cell.assignedServiceStaffId = null;
+
+          const checkInMsg = receptionCount > 0 ? "Check-in Cepat!" : "Check-in";
+          addFloatingText(g.x, g.y - state.board.tileSize * 0.35, checkInMsg, "#d8f3dc");
+          updateHUD();
+        } else {
+          const step = Math.min(dist, g.speed * checkInSpeedMult * scaledDt);
+          g.x += (dx / dist) * step;
+          g.y += (dy / dist) * step;
+          g.bobPhase += scaledDt * 11 * checkInSpeedMult;
+        }
+      } else if (g.state === "staying") {
+        const cell = g.cabin ? state.grid[g.cabin.r][g.cabin.c] : null;
+        if (!cell || cell.type !== "bobocabin") {
+          g.cabin = null;
+          g.state = "leaving";
+          g.targetX = exit.x;
+          g.targetY = exit.y + 16;
+          continue;
+        }
+
+        g.stayTimer -= scaledDt;
+        cell.stayProgress = Math.min(1, Math.max(0, 1 - g.stayTimer / g.stayDuration));
+
+        if (g.stayTimer <= 0) {
+          // Check-out: bayar 100 & kabin menjadi kotor
+          cell.status = "dirty";
+          cell.reservedBy = null;
+          cell.assignedServiceStaffId = null;
+          cell.roomServiceDelivered = false;
+          cell.stayProgress = 0;
+          cell.useCount = (cell.useCount || 0) + 1;
+
+          // Setelah dipakai >= 2 kali, kabin berpeluang rusak & butuh Technician
+          if (cell.useCount >= 2 && !cell.isBroken && Math.random() < 0.35) {
+            cell.isBroken = true;
+            cell.repairProgress = 0;
+            addFloatingText(g.x, g.y - state.board.tileSize * 0.58, "Kabin Rusak!", "#6ea8fe");
+          }
+
+          state.balance += GUEST_PAYMENT;
+          state.profit += GUEST_PAYMENT;
+          state.dayIncome += GUEST_PAYMENT;
+          state.dayProfit += GUEST_PAYMENT;
+
+          addFloatingText(
+            g.x,
+            g.y - state.board.tileSize * 0.35,
+            `+${GUEST_PAYMENT}`,
+            PALETTE.warmYellow
+          );
+
+          g.paid = true;
+          g.cabin = null;
+          g.state = "leaving";
+          g.targetX = exit.x + (Math.random() - 0.5) * 20;
+          g.targetY = exit.y + 20;
+          updateHUD();
+          updateTooltip();
+          checkWinLose();
+        }
+      } else if (g.state === "to_entrance") {
+        const dx = g.targetX - g.x;
+        const dy = g.targetY - g.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < 4) {
+          g.state = "turned_away";
+          g.waitTimer = 0.65;
+          addFloatingText(g.x, g.y - 12, "Tidak ada kabin!", "#ffb19f");
+        } else {
+          const step = Math.min(dist, g.speed * scaledDt);
+          g.x += (dx / dist) * step;
+          g.y += (dy / dist) * step;
+          g.bobPhase += scaledDt * 11;
+        }
+      } else if (g.state === "turned_away") {
+        g.waitTimer -= scaledDt;
+        if (g.waitTimer <= 0) {
+          g.state = "leaving";
+          g.targetX = exit.x + (Math.random() - 0.5) * 20;
+          g.targetY = exit.y + 20;
+        }
+      } else if (g.state === "leaving") {
+        const dx = g.targetX - g.x;
+        const dy = g.targetY - g.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < 6 || g.y > state.viewport.height + 14) {
+          state.guests.splice(i, 1);
+        } else {
+          const step = Math.min(dist, g.speed * scaledDt);
+          g.x += (dx / dist) * step;
+          g.y += (dy / dist) * step;
+          g.bobPhase += scaledDt * 11;
+        }
+      }
+    }
+  }
+
+  function updateStaff(dt) {
+    if (state.speed <= 0 || state.staff.length === 0) return;
+
+    const scaledDt = dt * state.speed;
+    let statusChanged = false;
+    let anyWorking = false;
+
+    const hasIncomingGuest = state.guests.some((g) => g.state === "to_cabin");
+
+    for (let i = 0; i < state.staff.length; i++) {
+      const s = state.staff[i];
+
+      // ---------------------------------------------------------------------
+      // ROLE 1: RECEPTION (berjaga di gerbang & mempercepat check-in tamu)
+      // ---------------------------------------------------------------------
+      if (s.role === "reception") {
+        const standby = getStaffStandbyPoint(i);
+        const dx = standby.x - s.x;
+        const dy = standby.y - s.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 3) {
+          const step = Math.min(dist, s.speed * scaledDt);
+          s.x += (dx / dist) * step;
+          s.y += (dy / dist) * step;
+          s.bobPhase += scaledDt * 10;
+        }
+
+        const nextState = hasIncomingGuest ? "working" : "idle";
+        const nextLabel = hasIncomingGuest ? "Melayani Check-in" : "Siaga";
+        if (s.state !== nextState || s.statusLabel !== nextLabel) {
+          s.state = nextState;
+          s.statusLabel = nextLabel;
+          statusChanged = true;
+        }
+        continue;
+      }
+
+      // ---------------------------------------------------------------------
+      // ROLE 2: HOUSEKEEPING (membersihkan kabin kotor)
+      // ---------------------------------------------------------------------
+      if (s.role === "housekeeping") {
+        if (s.state === "idle") {
+          const dirty = findDirtyCabin(s.x, s.y);
+          if (dirty) {
+            dirty.cell.assignedStaffId = s.id;
+            dirty.cell.cleanProgress = 0;
+            s.state = "moving";
+            s.statusLabel = "Menuju Kabin";
+            s.cabin = { r: dirty.r, c: dirty.c };
+            s.targetX = dirty.pos.x;
+            s.targetY = dirty.pos.y;
+            statusChanged = true;
+          } else {
+            const standby = getStaffStandbyPoint(i);
+            const dx = standby.x - s.x;
+            const dy = standby.y - s.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 3) {
+              const step = Math.min(dist, s.speed * 0.75 * scaledDt);
+              s.x += (dx / dist) * step;
+              s.y += (dy / dist) * step;
+              s.bobPhase += scaledDt * 9;
+            }
+          }
+        } else if (s.state === "moving") {
+          const cell = s.cabin ? state.grid[s.cabin.r][s.cabin.c] : null;
+          if (!cell || cell.type !== "bobocabin" || cell.status !== "dirty") {
+            s.cabin = null;
+            s.state = "idle";
+            s.statusLabel = "Siaga";
+            statusChanged = true;
+            continue;
+          }
+
+          const dx = s.targetX - s.x;
+          const dy = s.targetY - s.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 4) {
+            s.x = s.targetX;
+            s.y = s.targetY;
+            s.state = "working";
+            s.statusLabel = "Membersihkan";
+            s.workDuration = CLEANING_DURATION_SEC;
+            s.workTimer = CLEANING_DURATION_SEC;
+            cell.cleanProgress = 0;
+            addFloatingText(s.x, s.y - state.board.tileSize * 0.35, "Membersihkan...", "#8ce99a");
+            statusChanged = true;
+          } else {
+            const step = Math.min(dist, s.speed * scaledDt);
+            s.x += (dx / dist) * step;
+            s.y += (dy / dist) * step;
+            s.bobPhase += scaledDt * 12;
+          }
+        } else if (s.state === "working") {
+          anyWorking = true;
+          const cell = s.cabin ? state.grid[s.cabin.r][s.cabin.c] : null;
+          if (!cell || cell.type !== "bobocabin" || cell.status !== "dirty") {
+            s.cabin = null;
+            s.state = "idle";
+            s.statusLabel = "Siaga";
+            s.workTimer = 0;
+            statusChanged = true;
+            continue;
+          }
+
+          s.workTimer -= scaledDt;
+          cell.cleanProgress = Math.min(1, Math.max(0, 1 - s.workTimer / s.workDuration));
+
+          if (s.workTimer <= 0) {
+            cell.status = "clean";
+            cell.assignedStaffId = null;
+            cell.cleanProgress = 0;
+            addFloatingText(s.x, s.y - state.board.tileSize * 0.35, "Bersih!", "#8ce99a");
+            s.cabin = null;
+            s.state = "idle";
+            s.statusLabel = "Siaga";
+            s.workTimer = 0;
+            statusChanged = true;
+            updateHUD();
+            updateTooltip();
+          }
+        }
+        continue;
+      }
+
+      // ---------------------------------------------------------------------
+      // ROLE 3: ROOM SERVICE (mengantar layanan ke tamu di kabin terisi)
+      // ---------------------------------------------------------------------
+      if (s.role === "room_service") {
+        if (s.state === "idle") {
+          const occupied = findOccupiedCabinForService(s.x, s.y);
+          if (occupied) {
+            occupied.cell.assignedServiceStaffId = s.id;
+            s.state = "moving";
+            s.statusLabel = "Menuju Tamu";
+            s.cabin = { r: occupied.r, c: occupied.c };
+            s.targetX = occupied.pos.x;
+            s.targetY = occupied.pos.y;
+            statusChanged = true;
+          } else {
+            const standby = getStaffStandbyPoint(i);
+            const dx = standby.x - s.x;
+            const dy = standby.y - s.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 3) {
+              const step = Math.min(dist, s.speed * 0.75 * scaledDt);
+              s.x += (dx / dist) * step;
+              s.y += (dy / dist) * step;
+              s.bobPhase += scaledDt * 9;
+            }
+          }
+        } else if (s.state === "moving") {
+          const cell = s.cabin ? state.grid[s.cabin.r][s.cabin.c] : null;
+          if (!cell || cell.type !== "bobocabin" || cell.status !== "occupied") {
+            if (cell && cell.assignedServiceStaffId === s.id) cell.assignedServiceStaffId = null;
+            s.cabin = null;
+            s.state = "idle";
+            s.statusLabel = "Siaga";
+            statusChanged = true;
+            continue;
+          }
+
+          const dx = s.targetX - s.x;
+          const dy = s.targetY - s.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 4) {
+            s.x = s.targetX;
+            s.y = s.targetY;
+            s.state = "working";
+            s.statusLabel = "Antar Layanan";
+            s.workDuration = ROOM_SERVICE_DURATION_SEC;
+            s.workTimer = ROOM_SERVICE_DURATION_SEC;
+            addFloatingText(s.x, s.y - state.board.tileSize * 0.35, "Room Service...", "#ff9f68");
+            statusChanged = true;
+          } else {
+            const step = Math.min(dist, s.speed * scaledDt);
+            s.x += (dx / dist) * step;
+            s.y += (dy / dist) * step;
+            s.bobPhase += scaledDt * 12;
+          }
+        } else if (s.state === "working") {
+          anyWorking = true;
+          const cell = s.cabin ? state.grid[s.cabin.r][s.cabin.c] : null;
+          if (!cell || cell.type !== "bobocabin" || cell.status !== "occupied") {
+            if (cell && cell.assignedServiceStaffId === s.id) cell.assignedServiceStaffId = null;
+            s.cabin = null;
+            s.state = "idle";
+            s.statusLabel = "Siaga";
+            s.workTimer = 0;
+            statusChanged = true;
+            continue;
+          }
+
+          s.workTimer -= scaledDt;
+          if (s.workTimer <= 0) {
+            cell.roomServiceDelivered = true;
+            cell.assignedServiceStaffId = null;
+
+            state.balance += ROOM_SERVICE_BONUS;
+            state.profit += ROOM_SERVICE_BONUS;
+            state.dayIncome += ROOM_SERVICE_BONUS;
+            state.dayProfit += ROOM_SERVICE_BONUS;
+
+            addFloatingText(
+              s.x,
+              s.y - state.board.tileSize * 0.35,
+              `Layanan +${ROOM_SERVICE_BONUS}`,
+              "#ff9f68"
+            );
+
+            s.cabin = null;
+            s.state = "idle";
+            s.statusLabel = "Siaga";
+            s.workTimer = 0;
+            statusChanged = true;
+            updateHUD();
+            checkWinLose();
+          }
+        }
+        continue;
+      }
+
+      // ---------------------------------------------------------------------
+      // ROLE 4: GARDENER (merawat area luar & taman hutan pinus)
+      // ---------------------------------------------------------------------
+      if (s.role === "gardener") {
+        if (s.state === "idle") {
+          s.idleCooldown -= scaledDt;
+          if (s.idleCooldown <= 0) {
+            const spot = getOutdoorGardenPoint();
+            s.targetX = spot.x;
+            s.targetY = spot.y;
+            s.state = "moving";
+            s.statusLabel = "Menuju Taman";
+            statusChanged = true;
+          }
+        } else if (s.state === "moving") {
+          const dx = s.targetX - s.x;
+          const dy = s.targetY - s.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 4) {
+            s.x = s.targetX;
+            s.y = s.targetY;
+            s.state = "working";
+            s.statusLabel = "Merawat Area";
+            s.workDuration = GARDENER_DURATION_SEC;
+            s.workTimer = GARDENER_DURATION_SEC;
+            statusChanged = true;
+          } else {
+            const step = Math.min(dist, s.speed * scaledDt);
+            s.x += (dx / dist) * step;
+            s.y += (dy / dist) * step;
+            s.bobPhase += scaledDt * 10;
+          }
+        } else if (s.state === "working") {
+          anyWorking = true;
+          s.workTimer -= scaledDt;
+          if (s.workTimer <= 0) {
+            state.balance += GARDENER_BONUS;
+            state.profit += GARDENER_BONUS;
+            state.dayIncome += GARDENER_BONUS;
+            state.dayProfit += GARDENER_BONUS;
+
+            addFloatingText(s.x, s.y - 12, `Area Rapi +${GARDENER_BONUS}`, "#74c69d");
+
+            s.state = "idle";
+            s.statusLabel = "Siaga";
+            s.workTimer = 0;
+            s.idleCooldown = 1.6;
+            statusChanged = true;
+            updateHUD();
+            checkWinLose();
+          }
+        }
+        continue;
+      }
+
+      // ---------------------------------------------------------------------
+      // ROLE 5: TECHNICIAN (memperbaiki kabin rusak)
+      // ---------------------------------------------------------------------
+      if (s.role === "technician") {
+        if (s.state === "idle") {
+          const broken = findBrokenCabin(s.x, s.y);
+          if (broken) {
+            broken.cell.assignedTechId = s.id;
+            broken.cell.repairProgress = 0;
+            s.state = "moving";
+            s.statusLabel = "Menuju Kabin";
+            s.cabin = { r: broken.r, c: broken.c };
+            s.targetX = broken.pos.x;
+            s.targetY = broken.pos.y;
+            statusChanged = true;
+          } else {
+            const standby = getStaffStandbyPoint(i);
+            const dx = standby.x - s.x;
+            const dy = standby.y - s.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 3) {
+              const step = Math.min(dist, s.speed * 0.75 * scaledDt);
+              s.x += (dx / dist) * step;
+              s.y += (dy / dist) * step;
+              s.bobPhase += scaledDt * 9;
+            }
+          }
+        } else if (s.state === "moving") {
+          const cell = s.cabin ? state.grid[s.cabin.r][s.cabin.c] : null;
+          if (!cell || cell.type !== "bobocabin" || !cell.isBroken) {
+            if (cell && cell.assignedTechId === s.id) cell.assignedTechId = null;
+            s.cabin = null;
+            s.state = "idle";
+            s.statusLabel = "Siaga";
+            statusChanged = true;
+            continue;
+          }
+
+          const dx = s.targetX - s.x;
+          const dy = s.targetY - s.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 4) {
+            s.x = s.targetX;
+            s.y = s.targetY;
+            s.state = "working";
+            s.statusLabel = "Memperbaiki";
+            s.workDuration = REPAIR_DURATION_SEC;
+            s.workTimer = REPAIR_DURATION_SEC;
+            cell.repairProgress = 0;
+            addFloatingText(s.x, s.y - state.board.tileSize * 0.35, "Memperbaiki...", "#6ea8fe");
+            statusChanged = true;
+          } else {
+            const step = Math.min(dist, s.speed * scaledDt);
+            s.x += (dx / dist) * step;
+            s.y += (dy / dist) * step;
+            s.bobPhase += scaledDt * 12;
+          }
+        } else if (s.state === "working") {
+          anyWorking = true;
+          const cell = s.cabin ? state.grid[s.cabin.r][s.cabin.c] : null;
+          if (!cell || cell.type !== "bobocabin" || !cell.isBroken) {
+            if (cell && cell.assignedTechId === s.id) cell.assignedTechId = null;
+            s.cabin = null;
+            s.state = "idle";
+            s.statusLabel = "Siaga";
+            s.workTimer = 0;
+            statusChanged = true;
+            continue;
+          }
+
+          s.workTimer -= scaledDt;
+          cell.repairProgress = Math.min(1, Math.max(0, 1 - s.workTimer / s.workDuration));
+
+          if (s.workTimer <= 0) {
+            cell.isBroken = false;
+            cell.assignedTechId = null;
+            cell.repairProgress = 0;
+            addFloatingText(s.x, s.y - state.board.tileSize * 0.35, "Diperbaiki!", "#6ea8fe");
+            s.cabin = null;
+            s.state = "idle";
+            s.statusLabel = "Siaga";
+            s.workTimer = 0;
+            statusChanged = true;
+            updateHUD();
+            updateTooltip();
+          }
+        }
+      }
+    }
+
+    state.staffUiTimer += dt;
+    if (statusChanged || (anyWorking && state.staffUiTimer >= 0.15)) {
+      state.staffUiTimer = 0;
+      updateStaffPanel();
+    }
+  }
+
+  // =========================================================================
+  // UPDATE LOOP (LOGIKA & ANIMASI)
+  // =========================================================================
+  function update(dt) {
+    state.elapsedTime += dt;
+
+    // 1. Progres siklus hari (hanya saat bermain)
+    if (state.gameStatus === "playing" && state.speed > 0) {
+      state.dayProgress += (dt * state.speed) / DAY_DURATION_SEC;
+      if (state.dayProgress >= 1) {
+        completeDay();
+      } else {
+        dayProgressFillEl.style.width = `${Math.floor(state.dayProgress * 100)}%`;
+        timeOfDayEl.textContent = getTimeOfDayLabel(state.dayProgress);
+      }
+    }
+
+    // 2. Animasi pop-in bangunan baru
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (cell && cell.popScale < 1) {
+          cell.popScale = Math.min(1, cell.popScale + dt * 4.5);
+        }
+      }
+    }
+
+    // 3. Gerakan kabut tipis Cikole
+    const { width } = state.viewport;
+    for (const cloud of state.mistClouds) {
+      cloud.x += cloud.speed * dt;
+      if (cloud.x - cloud.rx > width) {
+        cloud.x = -cloud.rx;
+      }
+    }
+
+    // 4. Partikel bara api unggun
+    const simSpeed = state.speed === 0 ? 0.35 : state.speed;
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        if (cell && cell.type === "campfire" && Math.random() < dt * 3.5 * simSpeed) {
+          const pos = tileToPixelCenter(r, c);
+          state.embers.push({
+            x: pos.x + (Math.random() - 0.5) * 8,
+            y: pos.y + (Math.random() - 0.5) * 4,
+            vx: (Math.random() - 0.5) * 10,
+            vy: -(14 + Math.random() * 14),
+            life: 0.9 + Math.random() * 0.6,
+            maxLife: 1.5,
+            size: 1.5 + Math.random() * 1.8,
+          });
+        }
+      }
+    }
+
+    for (let i = state.embers.length - 1; i >= 0; i--) {
+      const e = state.embers[i];
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      e.life -= dt;
+      if (e.life <= 0) state.embers.splice(i, 1);
+    }
+
+    if (state.gameStatus === "playing") {
+      // 5. Kedatangan tamu, check-in, menginap, check-out (+100), dan pergi
+      updateGuests(dt);
+
+      // 6. Staf housekeeping membersihkan kabin kotor
+      updateStaff(dt);
+    }
+
+    // 7. Floating text profit / biaya
+    for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = state.floatingTexts[i];
+      ft.y -= 26 * dt;
+      ft.life -= dt;
+      if (ft.life <= 0) state.floatingTexts.splice(i, 1);
+    }
+  }
+
+  // =========================================================================
+  // RENDERER THREE.JS (KAMERA ORTOGRAFIS ISOMETRIK + BAYANGAN)
+  // =========================================================================
+  function getNightFactor() {
+    // 0 saat siang, meningkat halus saat sore menuju malam
+    if (state.dayProgress < 0.55) return 0;
+    if (state.dayProgress < 0.78) {
+      return ((state.dayProgress - 0.55) / 0.23) * 0.55;
+    }
+    return 0.55 + ((state.dayProgress - 0.78) / 0.22) * 0.3;
+  }
+
+  function tileToWorld(r, c) {
+    return {
+      x: c - (GRID_SIZE - 1) / 2,
+      z: r - (GRID_SIZE - 1) / 2,
+    };
+  }
+
+  function pixelToWorld(px, py) {
+    const tileSize = Math.max(1, state.board.tileSize || 48);
+    const centerX = state.board.x + state.board.size / 2;
+    const centerY = state.board.y + state.board.size / 2;
+    return {
+      x: (px - centerX) / tileSize,
+      z: (py - centerY) / tileSize,
+    };
+  }
+
+  function getCabinVariant(cell) {
+    if (cell.cabinType === "deluxe" || cell.type === "deluxe") return "deluxe";
+    return "standard";
+  }
+
+  function buildPineTreeMesh(baseHalfW, treeHeight, layers, colors) {
+    const group = new THREE.Group();
+    const scaleRadius = Math.max(0.28, Math.min(0.62, baseHalfW / 40));
+    const totalH = Math.max(1.3, Math.min(2.8, treeHeight / 34));
+    const trunkH = totalH * 0.24;
+
+    const trunkGeo = new THREE.CylinderGeometry(
+      scaleRadius * 0.16,
+      scaleRadius * 0.22,
+      trunkH,
+      6
+    );
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 0.95 });
+    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+    trunk.position.y = trunkH / 2;
+    trunk.castShadow = true;
+    trunk.receiveShadow = true;
+    group.add(trunk);
+
+    const canopyH = totalH - trunkH * 0.7;
+    for (let i = 0; i < layers; i++) {
+      const progress = i / layers;
+      const coneR = scaleRadius * (1 - progress * 0.52);
+      const coneH = (canopyH / layers) * (1.55 - progress * 0.25);
+      const coneGeo = new THREE.ConeGeometry(coneR, coneH, 7);
+      const hexStr = colors[Math.min(i, colors.length - 1)] || "#1e3d2b";
+      const coneMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(hexStr),
+        roughness: 0.9,
+      });
+      const cone = new THREE.Mesh(coneGeo, coneMat);
+      cone.position.y = trunkH * 0.75 + canopyH * progress * 0.68 + coneH / 2;
+      cone.castShadow = true;
+      cone.receiveShadow = true;
+      group.add(cone);
+    }
+
+    return group;
+  }
+
+  function createCabinMesh(variant) {
+    const isDeluxe = variant === "deluxe";
+    const group = new THREE.Group();
+
+    const wallW = isDeluxe ? 0.78 : 0.64;
+    const wallH = isDeluxe ? 0.46 : 0.42;
+    const wallD = isDeluxe ? 0.7 : 0.62;
+    const wallColor = isDeluxe ? 0xa2744e : 0x7c5438;
+    const roofColor = isDeluxe ? 0x332014 : 0x442c1c;
+
+    // Dinding kabin kayu
+    const wallMat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.88 });
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(wallW, wallH, wallD), wallMat);
+    wall.position.y = wallH / 2 + 0.03;
+    wall.castShadow = true;
+    wall.receiveShadow = true;
+    group.add(wall);
+
+    // Atap limas/segitiga gelap
+    const roofH = isDeluxe ? 0.44 : 0.36;
+    const roofR = Math.max(wallW, wallD) * 0.78;
+    const roofGeo = new THREE.ConeGeometry(roofR, roofH, 4);
+    const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.85 });
+    const roof = new THREE.Mesh(roofGeo, roofMat);
+    roof.position.y = wallH + 0.03 + roofH / 2 - 0.02;
+    roof.rotation.y = Math.PI / 4;
+    roof.castShadow = true;
+    roof.receiveShadow = true;
+    group.add(roof);
+
+    // Pintu kayu di sisi depan (+Z)
+    const doorMat = new THREE.MeshStandardMaterial({ color: 0x3e2618, roughness: 0.9 });
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.25, 0.04), doorMat);
+    door.position.set(isDeluxe ? 0 : -0.14, 0.16, wallD / 2 + 0.01);
+    group.add(door);
+
+    // Tangga kecil atau teras berpagar untuk Deluxe
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x8d6240, roughness: 0.9 });
+    if (isDeluxe) {
+      const porch = new THREE.Mesh(new THREE.BoxGeometry(wallW + 0.06, 0.06, 0.24), deckMat);
+      porch.position.set(0, 0.05, wallD / 2 + 0.11);
+      porch.receiveShadow = true;
+      group.add(porch);
+
+      // Bintang emas kecil di atas atap Deluxe
+      const star = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.08, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0xffe066,
+          emissive: 0xf4c95d,
+          emissiveIntensity: 0.45,
+          roughness: 0.35,
+        })
+      );
+      star.position.y = wallH + roofH + 0.11;
+      group.add(star);
+    } else {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.12), deckMat);
+      step.position.set(-0.14, 0.05, wallD / 2 + 0.06);
+      step.receiveShadow = true;
+      group.add(step);
+    }
+
+    // Jendela kecil yang menyala kuning saat ditempati / malam hari
+    const windowMat = new THREE.MeshStandardMaterial({
+      color: 0x4d5d56,
+      emissive: 0xf4c95d,
+      emissiveIntensity: 0.0,
+      roughness: 0.3,
+    });
+    const winPositions = isDeluxe ? [-0.23, 0.23] : [0.14];
+    for (const wx of winPositions) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.15, 0.04), windowMat);
+      win.position.set(wx, 0.24, wallD / 2 + 0.015);
+      group.add(win);
+    }
+    // Jendela samping (+X) agar terlihat dari sudut isometrik
+    const sideWin = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.15, 0.18), windowMat);
+    sideWin.position.set(wallW / 2 + 0.015, 0.24, 0);
+    group.add(sideWin);
+
+    // Indikator kabin kotor (lencana merah kecil di pojok atas)
+    const dirtyBadge = new THREE.Mesh(
+      new THREE.SphereGeometry(0.1, 10, 10),
+      new THREE.MeshStandardMaterial({
+        color: 0xd96b52,
+        emissive: 0xd96b52,
+        emissiveIntensity: 0.35,
+        roughness: 0.5,
+      })
+    );
+    dirtyBadge.position.set(wallW * 0.42, wallH + roofH * 0.75, 0);
+    dirtyBadge.visible = false;
+    group.add(dirtyBadge);
+
+    // Indikator kabin rusak (lencana biru di pojok kiri atas)
+    const brokenBadge = new THREE.Mesh(
+      new THREE.SphereGeometry(0.1, 10, 10),
+      new THREE.MeshStandardMaterial({
+        color: 0x6ea8fe,
+        emissive: 0x6ea8fe,
+        emissiveIntensity: 0.4,
+        roughness: 0.4,
+      })
+    );
+    brokenBadge.position.set(-wallW * 0.42, wallH + roofH * 0.75, 0);
+    brokenBadge.visible = false;
+    group.add(brokenBadge);
+
+    // Progress bar 3D tipis di atas atap (menginap / membersihkan / memperbaiki)
+    const barBg = new THREE.Mesh(
+      new THREE.BoxGeometry(0.68, 0.05, 0.06),
+      new THREE.MeshBasicMaterial({ color: 0x101e16 })
+    );
+    barBg.position.set(0, wallH + roofH + 0.18, 0);
+    barBg.visible = false;
+    group.add(barBg);
+
+    const barFillMat = new THREE.MeshBasicMaterial({ color: 0xf4c95d });
+    const barFill = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.055, 0.065), barFillMat);
+    barFill.position.set(0, wallH + roofH + 0.18, 0);
+    barFill.visible = false;
+    group.add(barFill);
+
+    group.userData = {
+      kind: "cabin",
+      variant,
+      wallMat,
+      baseWallColor: wallColor,
+      dirtyWallColor: isDeluxe ? 0x7c5c41 : 0x5c4230,
+      windowMat,
+      dirtyBadge,
+      brokenBadge,
+      barBg,
+      barFill,
+      barFillMat,
+    };
+
+    return group;
+  }
+
+  function createFacilityMesh(type) {
+    const group = new THREE.Group();
+
+    if (type === "path") {
+      const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(0.9, 0.06, 0.9),
+        new THREE.MeshStandardMaterial({ color: 0x9b6e4a, roughness: 0.9 })
+      );
+      deck.position.y = 0.04;
+      deck.receiveShadow = true;
+      group.add(deck);
+    } else if (type === "campfire") {
+      // Lingkaran batu
+      const stoneMat = new THREE.MeshStandardMaterial({ color: 0x625a50, roughness: 0.95 });
+      for (let i = 0; i < 7; i++) {
+        const angle = (i / 7) * Math.PI * 2;
+        const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.08, 0), stoneMat);
+        stone.position.set(Math.cos(angle) * 0.25, 0.07, Math.sin(angle) * 0.25);
+        stone.castShadow = true;
+        stone.receiveShadow = true;
+        group.add(stone);
+      }
+
+      // Kayu bakar silang
+      const logMat = new THREE.MeshStandardMaterial({ color: 0x4e3322, roughness: 0.95 });
+      const log1 = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.07), logMat);
+      log1.position.y = 0.07;
+      log1.rotation.y = Math.PI / 4;
+      group.add(log1);
+      const log2 = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.07), logMat);
+      log2.position.y = 0.07;
+      log2.rotation.y = -Math.PI / 4;
+      group.add(log2);
+
+      // Api unggun menyala
+      const flame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.14, 0.34, 6),
+        new THREE.MeshStandardMaterial({
+          color: 0xffb347,
+          emissive: 0xff7b29,
+          emissiveIntensity: 1.1,
+          roughness: 0.4,
+        })
+      );
+      flame.position.y = 0.23;
+      group.add(flame);
+
+      const fireLight = new THREE.PointLight(0xffb84d, 0.9, 4.2);
+      fireLight.position.set(0, 0.55, 0);
+      group.add(fireLight);
+
+      group.userData = { kind: "campfire", flame, fireLight };
+    } else if (type === "bbq") {
+      const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(0.86, 0.06, 0.86),
+        new THREE.MeshStandardMaterial({ color: 0x7a5236, roughness: 0.9 })
+      );
+      deck.position.y = 0.04;
+      deck.receiveShadow = true;
+      group.add(deck);
+
+      // 4 tiang pergola sudut
+      const postMat = new THREE.MeshStandardMaterial({ color: 0x4e3322, roughness: 0.92 });
+      const corners = [
+        [-0.34, -0.34],
+        [0.34, -0.34],
+        [-0.34, 0.34],
+        [0.34, 0.34],
+      ];
+      for (const [px, pz] of corners) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.62, 0.07), postMat);
+        post.position.set(px, 0.36, pz);
+        post.castShadow = true;
+        group.add(post);
+      }
+
+      // Meja panggangan & bara
+      const grill = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.24, 0.28),
+        new THREE.MeshStandardMaterial({ color: 0x2d241e, roughness: 0.7 })
+      );
+      grill.position.y = 0.18;
+      grill.castShadow = true;
+      group.add(grill);
+
+      const coals = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.04, 0.18),
+        new THREE.MeshStandardMaterial({
+          color: 0xe68a38,
+          emissive: 0xff6b2b,
+          emissiveIntensity: 0.9,
+        })
+      );
+      coals.position.y = 0.31;
+      group.add(coals);
+    }
+
+    return group;
+  }
+
+  function createPersonMesh3D(outfitColor, isStaff) {
+    const group = new THREE.Group();
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x2d241e, roughness: 0.9 });
+    const legGeo = new THREE.BoxGeometry(0.07, 0.18, 0.07);
+
+    const leftLeg = new THREE.Mesh(legGeo, legMat);
+    leftLeg.position.set(-0.06, 0.09, 0);
+    leftLeg.castShadow = true;
+    group.add(leftLeg);
+
+    const rightLeg = new THREE.Mesh(legGeo, legMat);
+    rightLeg.position.set(0.06, 0.09, 0);
+    rightLeg.castShadow = true;
+    group.add(rightLeg);
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(outfitColor),
+      roughness: 0.75,
+    });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.24, 0.14), bodyMat);
+    body.position.y = 0.28;
+    body.castShadow = true;
+    group.add(body);
+
+    if (isStaff) {
+      const badge = new THREE.Mesh(
+        new THREE.BoxGeometry(0.09, 0.07, 0.03),
+        new THREE.MeshBasicMaterial({ color: 0xf4faf6 })
+      );
+      badge.position.set(0, 0.31, 0.075);
+      group.add(badge);
+    }
+
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 10, 10),
+      new THREE.MeshStandardMaterial({ color: 0xf3d2b3, roughness: 0.7 })
+    );
+    head.position.y = 0.5;
+    head.castShadow = true;
+    group.add(head);
+
+    const hair = new THREE.Mesh(
+      new THREE.SphereGeometry(0.114, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new THREE.MeshStandardMaterial({ color: isStaff ? 0x2a2018 : 0x4a3424, roughness: 0.9 })
+    );
+    hair.position.y = 0.51;
+    group.add(hair);
+
+    group.userData = { leftLeg, rightLeg, bodyMat };
+    return group;
+  }
+
+  function initThreeScene() {
+    if (typeof THREE === "undefined") {
+      showToast("Three.js gagal dimuat dari CDN.", true);
+      return;
+    }
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: "high-performance",
+    });
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x162b1f);
+    scene.fog = new THREE.FogExp2(0x1a3224, 0.014);
+
+    // Kamera Ortografis Isometrik
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const aspect = width / Math.max(1, height);
+    const frustumSize = width < 720 ? 16.5 : 13.8;
+    const camera = new THREE.OrthographicCamera(
+      (-frustumSize * aspect) / 2,
+      (frustumSize * aspect) / 2,
+      frustumSize / 2,
+      -frustumSize / 2,
+      0.1,
+      100
+    );
+    camera.position.set(16, 16, 16);
+    camera.lookAt(0, 0, 0);
+
+    // Cahaya Ambient, Hemisphere, dan Directional dengan Bayangan
+    const ambientLight = new THREE.AmbientLight(0xd9ebd9, 0.58);
+    scene.add(ambientLight);
+
+    const hemiLight = new THREE.HemisphereLight(0xe4f3e4, 0x283b2a, 0.28);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff1cc, 1.05);
+    dirLight.position.set(12, 22, 8);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.left = -14;
+    dirLight.shadow.camera.right = 14;
+    dirLight.shadow.camera.top = 14;
+    dirLight.shadow.camera.bottom = -14;
+    dirLight.shadow.camera.near = 1;
+    dirLight.shadow.camera.far = 52;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    // 1. Lantai Tanah Hutan Pinus (satu mesh utama)
+    const groundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(56, 56),
+      new THREE.MeshStandardMaterial({ color: 0x1e3828, roughness: 0.96 })
+    );
+    groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.position.y = -0.02;
+    groundMesh.receiveShadow = true;
+    scene.add(groundMesh);
+
+    // Bingkai tanah di sekitar grid 10x10
+    const clearingMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(GRID_SIZE + 0.65, 0.05, GRID_SIZE + 0.65),
+      new THREE.MeshStandardMaterial({ color: 0x523a29, roughness: 0.95 })
+    );
+    clearingMesh.position.y = -0.01;
+    clearingMesh.receiveShadow = true;
+    scene.add(clearingMesh);
+
+    // Jalan masuk tanah dari sisi +Z menuju area grid
+    const entranceMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 0.04, 14),
+      new THREE.MeshStandardMaterial({ color: 0x624734, roughness: 0.95 })
+    );
+    entranceMesh.position.set(0, -0.005, GRID_SIZE / 2 + 7);
+    entranceMesh.receiveShadow = true;
+    scene.add(entranceMesh);
+
+    // 2. Grid 10x10 sebagai mesh sederhana
+    const tileGeo = new THREE.BoxGeometry(0.96, 0.06, 0.96);
+    const dirtMats = [
+      new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.95 }),
+      new THREE.MeshStandardMaterial({ color: 0x624734, roughness: 0.95 }),
+    ];
+    const grassMats = [
+      new THREE.MeshStandardMaterial({ color: 0x2f533a, roughness: 0.94 }),
+      new THREE.MeshStandardMaterial({ color: 0x2a4b34, roughness: 0.94 }),
+    ];
+
+    const gridGroup = new THREE.Group();
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const v = state.tileVariants[r][c];
+        const mat = v.isDirt ? dirtMats[v.shade] : grassMats[v.shade];
+        const tileMesh = new THREE.Mesh(tileGeo, mat);
+        const pos = tileToWorld(r, c);
+        tileMesh.position.set(pos.x, 0, pos.z);
+        tileMesh.receiveShadow = true;
+        gridGroup.add(tileMesh);
+      }
+    }
+    scene.add(gridGroup);
+
+    // Garis grid tipis 10x10
+    const gridHelper = new THREE.GridHelper(GRID_SIZE, GRID_SIZE, 0xf4c95d, 0xf4c95d);
+    gridHelper.position.y = 0.036;
+    const gridMats = Array.isArray(gridHelper.material)
+      ? gridHelper.material
+      : [gridHelper.material];
+    for (const gm of gridMats) {
+      gm.transparent = true;
+      gm.opacity = 0.2;
+    }
+    scene.add(gridHelper);
+
+    // 3. Pohon Pinus 3D di luar area grid (seed tetap agar posisi stabil)
+    const pineGroup = new THREE.Group();
+    const rand = mulberry32(1337);
+    const pinePalettes = [
+      ["#12281b", "#1a3825", "#234a31", "#2c5a3d"],
+      ["#152d1f", "#1e3f2b", "#285238", "#326445"],
+      ["#102419", "#173323", "#1f442f", "#29543b"],
+      ["#183020", "#21422c", "#2c5539", "#366645"],
+    ];
+    const placedTrees = [];
+    for (let i = 0; i < 240 && placedTrees.length < 78; i++) {
+      const tx = (rand() - 0.5) * 28;
+      const tz = (rand() - 0.5) * 28;
+      const insideGrid = Math.abs(tx) < GRID_SIZE / 2 + 1.0 && Math.abs(tz) < GRID_SIZE / 2 + 1.0;
+      const inEntrance = tz > GRID_SIZE / 2 + 0.5 && Math.abs(tx) < 1.5;
+      if (insideGrid || inEntrance) continue;
+
+      let tooClose = false;
+      for (const other of placedTrees) {
+        if (Math.hypot(tx - other.x, tz - other.z) < 1.25) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) continue;
+
+      const baseHalfW = 14 + rand() * 11;
+      const treeHeight = baseHalfW * (2.6 + rand() * 1.1);
+      const layers = rand() > 0.45 ? 4 : 3;
+      const colors = pinePalettes[Math.floor(rand() * pinePalettes.length)];
+      const treeMesh = buildPineTreeMesh(baseHalfW, treeHeight, layers, colors);
+      treeMesh.position.set(tx, 0, tz);
+      pineGroup.add(treeMesh);
+      placedTrees.push({ x: tx, z: tz });
+    }
+    scene.add(pineGroup);
+
+    // 4. Grup Dinamis (Jalur Tanah, Bangunan, Karakter, Bara Api, Hover)
+    const pathsGroup = new THREE.Group();
+    const buildingsGroup = new THREE.Group();
+    const charactersGroup = new THREE.Group();
+    const embersGroup = new THREE.Group();
+    scene.add(pathsGroup, buildingsGroup, charactersGroup, embersGroup);
+
+    // Hover Highlight Mesh
+    const hoverGroup = new THREE.Group();
+    const hoverFillMat = new THREE.MeshBasicMaterial({
+      color: 0xf4c95d,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    const hoverFill = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.94), hoverFillMat);
+    hoverFill.rotation.x = -Math.PI / 2;
+    hoverFill.position.y = 0.045;
+    hoverGroup.add(hoverFill);
+
+    const borderPts = [
+      new THREE.Vector3(-0.48, 0.05, -0.48),
+      new THREE.Vector3(0.48, 0.05, -0.48),
+      new THREE.Vector3(0.48, 0.05, 0.48),
+      new THREE.Vector3(-0.48, 0.05, 0.48),
+    ];
+    const hoverBorderMat = new THREE.LineBasicMaterial({ color: 0xf4c95d });
+    const hoverBorder = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(borderPts),
+      hoverBorderMat
+    );
+    hoverGroup.add(hoverBorder);
+    hoverGroup.visible = false;
+    scene.add(hoverGroup);
+
+    // Inisialisasi cache mesh bangunan 10x10
+    const buildingMeshes = [];
+    for (let r = 0; r < GRID_SIZE; r++) {
+      buildingMeshes.push(new Array(GRID_SIZE).fill(null));
+    }
+
+    threeState.initialized = true;
+    threeState.renderer = renderer;
+    threeState.scene = scene;
+    threeState.camera = camera;
+    threeState.ambientLight = ambientLight;
+    threeState.hemiLight = hemiLight;
+    threeState.dirLight = dirLight;
+    threeState.raycaster = new THREE.Raycaster();
+    threeState.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.03);
+    threeState.ndcPointer = new THREE.Vector2();
+    threeState.rayHit = new THREE.Vector3();
+    threeState.projVec = new THREE.Vector3();
+    threeState.hoverGroup = hoverGroup;
+    threeState.hoverFillMat = hoverFillMat;
+    threeState.hoverBorderMat = hoverBorderMat;
+    threeState.pathsGroup = pathsGroup;
+    threeState.buildingsGroup = buildingsGroup;
+    threeState.charactersGroup = charactersGroup;
+    threeState.embersGroup = embersGroup;
+    threeState.buildingMeshes = buildingMeshes;
+  }
+
+  function syncCabinPaths3D() {
+    if (!threeState.initialized) return;
+    const group = threeState.pathsGroup;
+    while (group.children.length > 0) {
+      group.remove(group.children[0]);
+    }
+    if (state.cabinPathSegments.length === 0) return;
+
+    const pathMat = new THREE.MeshStandardMaterial({ color: 0x7c5d43, roughness: 0.96 });
+    for (const seg of state.cabinPathSegments) {
+      const p1 = pixelToWorld(seg.x1, seg.y1);
+      const p2 = pixelToWorld(seg.x2, seg.y2);
+      const len = Math.hypot(p2.x - p1.x, p2.z - p1.z);
+      if (len < 0.05) continue;
+
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.025, len + 0.2), pathMat);
+      strip.position.set((p1.x + p2.x) / 2, 0.032, (p1.z + p2.z) / 2);
+      strip.rotation.y = Math.atan2(p2.x - p1.x, p2.z - p1.z);
+      strip.receiveShadow = true;
+      group.add(strip);
+    }
+  }
+
+  function syncBuildings3D(nightFactor) {
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        const existing = threeState.buildingMeshes[r][c];
+        const desiredKey = cell
+          ? `${cell.type}:${getCabinVariant(cell)}`
+          : null;
+
+        if (!cell) {
+          if (existing) {
+            threeState.buildingsGroup.remove(existing.mesh);
+            threeState.buildingMeshes[r][c] = null;
+          }
+          continue;
+        }
+
+        let entry = existing;
+        if (!entry || entry.key !== desiredKey) {
+          if (entry) threeState.buildingsGroup.remove(entry.mesh);
+          const isCabin =
+            cell.type === "bobocabin" || cell.type === "standard" || cell.type === "deluxe";
+          const mesh = isCabin
+            ? createCabinMesh(getCabinVariant(cell))
+            : createFacilityMesh(cell.type);
+          const pos = tileToWorld(r, c);
+          mesh.position.set(pos.x, 0, pos.z);
+          threeState.buildingsGroup.add(mesh);
+          entry = { key: desiredKey, mesh };
+          threeState.buildingMeshes[r][c] = entry;
+        }
+
+        // Animasi pop-in halus
+        const s = cell.popScale || 1;
+        entry.mesh.scale.set(s, s, s);
+
+        // Update status visual kabin & api unggun
+        const ud = entry.mesh.userData;
+        if (ud && ud.kind === "cabin") {
+          const isOccupied = cell.status === "occupied";
+          const isDirty = cell.status === "dirty";
+          const isLit = !isDirty && (isOccupied || nightFactor > 0.22);
+
+          ud.wallMat.color.setHex(isDirty ? ud.dirtyWallColor : ud.baseWallColor);
+          if (isDirty) {
+            ud.windowMat.color.setHex(0x3b322a);
+            ud.windowMat.emissiveIntensity = 0;
+          } else if (isLit) {
+            ud.windowMat.color.setHex(0xffe699);
+            ud.windowMat.emissiveIntensity = isOccupied ? 1.15 : 0.65 + nightFactor * 0.55;
+          } else {
+            ud.windowMat.color.setHex(0x4d5d56);
+            ud.windowMat.emissiveIntensity = 0.05;
+          }
+
+          ud.dirtyBadge.visible = isDirty;
+          ud.brokenBadge.visible = Boolean(cell.isBroken);
+
+          // Progress bar 3D
+          let progress = 0;
+          let barColor = 0xf4c95d;
+          if (isOccupied && cell.stayProgress > 0) {
+            progress = cell.stayProgress;
+            barColor = 0xf4c95d;
+          } else if (isDirty && cell.cleanProgress > 0) {
+            progress = cell.cleanProgress;
+            barColor = 0x63e6be;
+          } else if (cell.isBroken && cell.repairProgress > 0) {
+            progress = cell.repairProgress;
+            barColor = 0x6ea8fe;
+          }
+
+          if (progress > 0) {
+            ud.barBg.visible = true;
+            ud.barFill.visible = true;
+            ud.barFillMat.color.setHex(barColor);
+            ud.barFill.scale.x = Math.max(0.05, progress);
+            ud.barFill.position.x = -0.33 * (1 - progress);
+          } else {
+            ud.barBg.visible = false;
+            ud.barFill.visible = false;
+          }
+        } else if (ud && ud.kind === "campfire") {
+          const flicker = 1 + Math.sin(state.elapsedTime * 11 + r * 3 + c) * 0.16;
+          ud.flame.scale.set(1, flicker, 1);
+          ud.fireLight.intensity = (0.75 + nightFactor * 0.9) * flicker;
+        }
+      }
+    }
+  }
+
+  function syncCharacters3D() {
+    const canMove = state.speed > 0 && state.gameStatus === "playing";
+
+    // 1. Tamu
+    const activeGuestIds = new Set();
+    for (const g of state.guests) {
+      activeGuestIds.add(g.id);
+      let mesh = threeState.guestMeshes.get(g.id);
+      if (!mesh) {
+        mesh = createPersonMesh3D(g.color, false);
+        threeState.charactersGroup.add(mesh);
+        threeState.guestMeshes.set(g.id, mesh);
+      }
+
+      if (g.state === "staying") {
+        mesh.visible = false;
+        continue;
+      }
+
+      mesh.visible = true;
+      const wp = pixelToWorld(g.x, g.y);
+      const isMoving =
+        canMove &&
+        (g.state === "to_cabin" || g.state === "to_entrance" || g.state === "leaving");
+      const bounce = isMoving ? Math.abs(Math.sin(g.bobPhase)) * 0.08 : 0;
+      const swing = isMoving ? Math.sin(g.bobPhase) * 0.65 : 0;
+
+      mesh.position.set(wp.x, 0.03 + bounce, wp.z);
+      const dx = g.targetX - g.x;
+      const dy = g.targetY - g.y;
+      if (Math.hypot(dx, dy) > 1) {
+        mesh.rotation.y = Math.atan2(dx, dy);
+      }
+      mesh.userData.leftLeg.rotation.x = swing;
+      mesh.userData.rightLeg.rotation.x = -swing;
+    }
+
+    for (const [id, mesh] of threeState.guestMeshes.entries()) {
+      if (!activeGuestIds.has(id)) {
+        threeState.charactersGroup.remove(mesh);
+        threeState.guestMeshes.delete(id);
+      }
+    }
+
+    // 2. Staf Resort
+    const activeStaffIds = new Set();
+    for (const s of state.staff) {
+      activeStaffIds.add(s.id);
+      const roleColor = STAFF_ROLES[s.role] ? STAFF_ROLES[s.role].color : s.color;
+      let mesh = threeState.staffMeshes.get(s.id);
+      if (!mesh) {
+        mesh = createPersonMesh3D(roleColor, true);
+        threeState.charactersGroup.add(mesh);
+        threeState.staffMeshes.set(s.id, mesh);
+      }
+
+      const wp = pixelToWorld(s.x, s.y);
+      const isWorking = s.state === "working";
+      const isMoving =
+        canMove &&
+        !isWorking &&
+        (s.state === "moving" || Math.hypot(s.targetX - s.x, s.targetY - s.y) > 3.5);
+      const bounce = isMoving
+        ? Math.abs(Math.sin(s.bobPhase)) * 0.08
+        : isWorking
+          ? Math.abs(Math.sin(state.elapsedTime * 12)) * 0.04
+          : 0;
+      const swing = isMoving ? Math.sin(s.bobPhase) * 0.65 : 0;
+
+      mesh.position.set(wp.x, 0.03 + bounce, wp.z);
+      const dx = s.targetX - s.x;
+      const dy = s.targetY - s.y;
+      if (Math.hypot(dx, dy) > 1) {
+        mesh.rotation.y = Math.atan2(dx, dy);
+      }
+      mesh.userData.leftLeg.rotation.x = swing;
+      mesh.userData.rightLeg.rotation.x = -swing;
+    }
+
+    for (const [id, mesh] of threeState.staffMeshes.entries()) {
+      if (!activeStaffIds.has(id)) {
+        threeState.charactersGroup.remove(mesh);
+        threeState.staffMeshes.delete(id);
+      }
+    }
+  }
+
+  function updateHoverMesh3D() {
+    if (!state.hoveredTile) {
+      threeState.hoverGroup.visible = false;
+      return;
+    }
+    const { r, c } = state.hoveredTile;
+    const existing = state.grid[r][c];
+    const tool = state.selectedTool;
+
+    let valid = false;
+    if (tool === "demolish") {
+      valid = Boolean(existing);
+    } else if (BUILDINGS[tool]) {
+      valid = !existing && state.balance >= BUILDINGS[tool].cost;
+    }
+
+    const pos = tileToWorld(r, c);
+    threeState.hoverGroup.position.set(pos.x, 0, pos.z);
+    threeState.hoverFillMat.color.setHex(valid ? 0xf4c95d : 0xd96b52);
+    threeState.hoverBorderMat.color.setHex(valid ? 0xf4c95d : 0xe07a5f);
+    threeState.hoverGroup.visible = true;
+  }
+
+  function updateAtmosphere3D(nightFactor) {
+    // Transisi halus cahaya siang <-> malam & warna kabut hutan pinus
+    threeState.dirLight.intensity = 1.05 * (1 - nightFactor * 0.72);
+    threeState.ambientLight.intensity = 0.58 * (1 - nightFactor * 0.52);
+    threeState.hemiLight.intensity = 0.28 * (1 - nightFactor * 0.55);
+
+    const dayBg = new THREE.Color(0x162b1f);
+    const nightBg = new THREE.Color(0x0a141d);
+    threeState.scene.background.copy(dayBg).lerp(nightBg, nightFactor);
+    threeState.scene.fog.color.copy(threeState.scene.background);
+  }
+
+  function updateFloatingTextDOM() {
+    if (!floatingTextLayerEl || !threeState.camera) return;
+    const activeIds = new Set();
+    const { width, height } = state.viewport;
+
+    for (const ft of state.floatingTexts) {
+      if (!ft._id) ft._id = threeState.nextFloatId++;
+      activeIds.add(ft._id);
+
+      let el = threeState.floatingEls.get(ft._id);
+      if (!el) {
+        el = document.createElement("div");
+        el.className = "floating-label";
+        el.textContent = ft.text;
+        el.style.color = ft.color;
+        floatingTextLayerEl.appendChild(el);
+        threeState.floatingEls.set(ft._id, el);
+      }
+
+      const wp = pixelToWorld(ft.x, ft.y);
+      const progress = 1 - Math.max(0, ft.life / ft.maxLife);
+      threeState.projVec.set(wp.x, 1.05 + progress * 0.75, wp.z);
+      threeState.projVec.project(threeState.camera);
+
+      const sx = (threeState.projVec.x * 0.5 + 0.5) * width;
+      const sy = (-threeState.projVec.y * 0.5 + 0.5) * height;
+      el.style.left = `${sx}px`;
+      el.style.top = `${sy}px`;
+      el.style.opacity = `${Math.max(0, Math.min(1, ft.life / ft.maxLife))}`;
+    }
+
+    for (const [id, el] of threeState.floatingEls.entries()) {
+      if (!activeIds.has(id)) {
+        el.remove();
+        threeState.floatingEls.delete(id);
+      }
+    }
+  }
+
+  function draw() {
+    if (!threeState.initialized) return;
+    const nightFactor = getNightFactor();
+
+    updateAtmosphere3D(nightFactor);
+    syncBuildings3D(nightFactor);
+    syncCharacters3D();
+    updateHoverMesh3D();
+    updateFloatingTextDOM();
+
+    threeState.renderer.render(threeState.scene, threeState.camera);
+  }
+
+  // =========================================================================
+  // GAME LOOP UTAMA (requestAnimationFrame)
+  // =========================================================================
+  let lastFrameTime = performance.now();
+
+  function gameLoop(now) {
+    const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+    lastFrameTime = now;
+
+    update(dt);
+    draw();
+
+    requestAnimationFrame(gameLoop);
+  }
+
+  // =========================================================================
+  // INPUT MOUSE, SENTUH, & KEYBOARD (RAYCASTING ISOMETRIK 3D)
+  // =========================================================================
+  function getTileFromPoint(clientX, clientY) {
+    if (!threeState.initialized || !threeState.camera) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+
+    threeState.ndcPointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    threeState.ndcPointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+    threeState.raycaster.setFromCamera(threeState.ndcPointer, threeState.camera);
+    const hit = threeState.raycaster.ray.intersectPlane(
+      threeState.groundPlane,
+      threeState.rayHit
+    );
+    if (!hit) return null;
+
+    const c = Math.floor(hit.x + GRID_SIZE / 2);
+    const r = Math.floor(hit.z + GRID_SIZE / 2);
+    if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) return null;
+    return { r, c };
+  }
+
+  function selectTool(toolName) {
+    state.selectedTool = toolName;
+    for (const btn of toolButtons) {
+      btn.classList.toggle("active", btn.dataset.tool === toolName);
+    }
+  }
+
+  function setSpeed(speedVal) {
+    state.speed = speedVal;
+    for (const btn of speedButtons) {
+      btn.classList.toggle("active", Number(btn.dataset.speed) === speedVal);
+    }
+  }
+
+  canvas.addEventListener("pointermove", (e) => {
+    state.mouseX = e.clientX;
+    state.mouseY = e.clientY;
+    state.hoveredTile = getTileFromPoint(e.clientX, e.clientY);
+    updateTooltip();
+
+    // Izinkan drag untuk membangun Dek Kayu atau Bongkar secara cepat
+    if (
+      state.isPointerDown &&
+      state.hoveredTile &&
+      (state.selectedTool === "path" || state.selectedTool === "demolish")
+    ) {
+      interactWithTile(state.hoveredTile.r, state.hoveredTile.c);
+    }
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    state.isPointerDown = true;
+    const tile = getTileFromPoint(e.clientX, e.clientY);
+    if (tile) {
+      interactWithTile(tile.r, tile.c);
+      updateTooltip();
+    }
+  });
+
+  window.addEventListener("pointerup", () => {
+    state.isPointerDown = false;
+  });
+
+  canvas.addEventListener("pointerleave", () => {
+    state.hoveredTile = null;
+    tileTooltipEl.classList.add("hidden");
+  });
+
+  for (const btn of toolButtons) {
+    btn.addEventListener("click", () => selectTool(btn.dataset.tool));
+  }
+
+  for (const btn of speedButtons) {
+    btn.addEventListener("click", () => setSpeed(Number(btn.dataset.speed)));
+  }
+
+  nextDayBtn.addEventListener("click", () => {
+    completeDay();
+  });
+
+  newGameBtn.addEventListener("click", () => {
+    restartGame();
+  });
+
+  loadGameBtn.addEventListener("click", () => {
+    loadProgress();
+  });
+
+  for (const btn of hireRoleButtons) {
+    btn.addEventListener("click", () => {
+      hireStaff(btn.dataset.hireRole);
+    });
+  }
+
+  restartGameBtn.addEventListener("click", () => {
+    restartGame();
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "1") selectTool("bobocabin");
+    else if (e.key === "2") selectTool("campfire");
+    else if (e.key === "3") selectTool("bbq");
+    else if (e.key === "4") selectTool("path");
+    else if (e.key === "5" || e.key === "Backspace") selectTool("demolish");
+    else if (e.code === "Space") {
+      e.preventDefault();
+      setSpeed(state.speed === 0 ? 1 : 0);
+    }
+  });
+
+  window.addEventListener("resize", resizeCanvas);
+
+  // =========================================================================
+  // MULAI GAME
+  // =========================================================================
+  initGrid();
+  initThreeScene();
+  resizeCanvas();
+  updateHUD();
+  updateStaffPanel();
+  updateDailySummaryCard();
+  updateSaveButtons();
+  showToast("Selamat datang di Bobocabin Cikole 3D! Capai profit total 5.000.");
+  requestAnimationFrame(gameLoop);
+})();
