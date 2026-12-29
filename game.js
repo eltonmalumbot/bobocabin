@@ -480,8 +480,9 @@
   // RESIZE & SCALING CANVAS THREE.JS (devicePixelRatio + KAMERA ORTOGRAFIS)
   // =========================================================================
   function resizeCanvas() {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
+    const vv = window.visualViewport;
+    const width = Math.round(vv ? vv.width : window.innerWidth);
+    const height = Math.round(vv ? vv.height : window.innerHeight);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     state.viewport.width = width;
@@ -506,7 +507,8 @@
 
     if (threeState.initialized && threeState.renderer && threeState.camera) {
       const aspect = width / Math.max(1, height);
-      const frustumSize = width < 720 ? 16.5 : 13.8;
+      // Pastikan seluruh grid isometrik 10x10 muat baik di portrait maupun landscape
+      const frustumSize = Math.max(13.8, 15.6 / Math.max(0.35, aspect));
       threeState.camera.left = (-frustumSize * aspect) / 2;
       threeState.camera.right = (frustumSize * aspect) / 2;
       threeState.camera.top = frustumSize / 2;
@@ -3347,6 +3349,10 @@
   });
 
   window.addEventListener("resize", resizeCanvas);
+  window.addEventListener("orientationchange", () => setTimeout(resizeCanvas, 80));
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", resizeCanvas);
+  }
 
   // =========================================================================
   // MULAI GAME

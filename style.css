@@ -33,18 +33,23 @@ html,
 body {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background-color: var(--forest-deep);
   font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--mist-white);
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #gameCanvas {
+  position: fixed;
+  inset: 0;
   display: block;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   cursor: pointer;
+  touch-action: none;
 }
 
 .floating-text-layer {
@@ -68,8 +73,8 @@ body {
 /* HUD Pojok Kiri Atas & Ringkasan Harian */
 .hud-left-stack {
   position: fixed;
-  top: 16px;
-  left: 16px;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  left: calc(16px + env(safe-area-inset-left, 0px));
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -269,8 +274,8 @@ body {
 /* HUD Pojok Kanan Atas: Kontrol Waktu & Panel Housekeeping */
 .hud-right-stack {
   position: fixed;
-  top: 16px;
-  right: 16px;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -580,7 +585,7 @@ body {
 /* Toolbar Bawah */
 .build-toolbar {
   position: fixed;
-  bottom: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -593,8 +598,10 @@ body {
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-panel);
   z-index: 10;
-  max-width: calc(100vw - 24px);
+  max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
   scrollbar-width: thin;
   scrollbar-color: rgba(244, 201, 93, 0.3) transparent;
 }
@@ -603,6 +610,9 @@ body {
   display: flex;
   align-items: center;
   gap: 9px;
+  min-height: 44px;
+  min-width: 44px;
+  flex-shrink: 0;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 13px;
@@ -718,7 +728,7 @@ body {
 /* Toast Notifikasi */
 .toast-container {
   position: fixed;
-  top: 16px;
+  top: calc(16px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -726,6 +736,7 @@ body {
   gap: 6px;
   z-index: 25;
   pointer-events: none;
+  max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
 }
 
 .toast {
@@ -774,7 +785,11 @@ body {
   align-items: center;
   justify-content: center;
   z-index: 50;
-  padding: 20px;
+  padding:
+    calc(20px + env(safe-area-inset-top, 0px))
+    calc(20px + env(safe-area-inset-right, 0px))
+    calc(20px + env(safe-area-inset-bottom, 0px))
+    calc(20px + env(safe-area-inset-left, 0px));
 }
 
 .game-overlay.hidden {
@@ -865,6 +880,7 @@ body {
 
 .restart-btn {
   width: 100%;
+  min-height: 44px;
   border: none;
   background: var(--warm-yellow);
   color: var(--forest-deep);
@@ -886,63 +902,70 @@ body {
 
 @media (max-width: 720px) {
   .hud-left-stack {
-    top: 10px;
-    left: 10px;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    left: calc(10px + env(safe-area-inset-left, 0px));
     gap: 6px;
-    max-width: calc(54vw - 12px);
+    max-width: calc(52vw - 12px - env(safe-area-inset-left, 0px));
   }
 
   .hud-top-left {
     background: var(--forest-panel-mobile);
-    padding: 9px 11px;
+    padding: 8px 10px;
     min-width: 0;
     width: 100%;
     border-radius: 14px;
   }
 
+  .brand-badge {
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
   .brand-title {
-    font-size: 0.78rem;
+    font-size: 0.72rem;
   }
 
   .goal-badge {
-    font-size: 0.65rem;
+    font-size: 0.62rem;
     padding: 2px 6px;
   }
 
   .stats-grid {
-    gap: 8px;
+    gap: 6px;
+    margin-bottom: 6px;
   }
 
   .stat-label {
-    font-size: 0.66rem;
+    font-size: 0.62rem;
   }
 
   .stat-value {
-    font-size: 1rem;
+    font-size: 0.95rem;
   }
 
   .sub-stats {
-    font-size: 0.72rem;
+    font-size: 0.69rem;
     flex-wrap: wrap;
-    gap: 4px 6px;
+    gap: 3px 6px;
+    margin-bottom: 6px;
   }
 
   .daily-summary-card {
     background: var(--forest-panel-mobile);
     width: 100%;
-    padding: 8px 11px;
+    padding: 8px 10px;
     border-radius: 14px;
   }
 
   .summary-rows {
-    font-size: 0.74rem;
+    font-size: 0.72rem;
   }
 
   .hud-right-stack {
-    top: 10px;
-    right: 10px;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
     gap: 6px;
-    max-width: calc(44vw - 12px);
+    max-width: calc(46vw - 12px - env(safe-area-inset-right, 0px));
   }
 
   .hud-top-right {
@@ -953,49 +976,54 @@ body {
 
   .speed-btn,
   .action-btn {
-    font-size: 0.76rem;
-    padding: 7px 10px;
+    min-height: 44px;
+    min-width: 44px;
+    font-size: 0.74rem;
+    padding: 8px 10px;
   }
 
   .save-controls {
     width: 100%;
-    min-width: 168px;
+    min-width: 152px;
     gap: 6px;
   }
 
   .save-btn {
     background: var(--forest-panel-mobile);
+    min-height: 44px;
     font-size: 0.74rem;
-    padding: 7px 8px;
+    padding: 8px;
   }
 
   .staff-panel {
     background: var(--forest-panel-mobile);
     width: 100%;
-    min-width: 176px;
-    max-height: calc(100vh - 245px);
-    padding: 8px 10px;
+    min-width: 162px;
+    max-height: calc(100dvh - 260px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    padding: 8px 9px;
     border-radius: 14px;
   }
 
   .hire-btn {
+    min-height: 44px;
     font-size: 0.71rem;
-    padding: 6px 8px;
+    padding: 7px 8px;
     flex-wrap: wrap;
     gap: 2px 6px;
   }
 
   .build-toolbar {
     background: var(--forest-panel-mobile);
-    bottom: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     padding: 7px 8px;
     gap: 6px;
     border-radius: 16px;
-    max-width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   }
 
   .tool-btn {
-    padding: 8px 10px;
+    min-height: 44px;
+    padding: 8px 11px;
     border-radius: 12px;
   }
 
@@ -1009,16 +1037,134 @@ body {
 }
 
 @media (max-width: 480px) {
+  .hud-left-stack {
+    max-width: calc(54vw - 12px - env(safe-area-inset-left, 0px));
+  }
+
+  .hud-top-left {
+    padding: 7px 9px;
+  }
+
+  .goal-badge {
+    display: none;
+  }
+
   .daily-summary-card {
     display: none;
   }
 
   .staff-panel {
-    max-height: 220px;
+    min-width: 148px;
+    max-height: 175px;
   }
 
   .tool-swatch {
     width: 18px;
     height: 18px;
+  }
+}
+
+/* Ponsel Landscape (layar pendek & lebar) */
+@media (max-height: 500px) and (orientation: landscape) {
+  .hud-left-stack {
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    gap: 5px;
+    max-width: 230px;
+  }
+
+  .hud-top-left {
+    background: var(--forest-panel-mobile);
+    min-width: 0;
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 12px;
+  }
+
+  .brand-badge {
+    margin-bottom: 5px;
+  }
+
+  .brand-title {
+    font-size: 0.72rem;
+  }
+
+  .stats-grid {
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+
+  .stat-value {
+    font-size: 0.92rem;
+  }
+
+  .sub-stats {
+    font-size: 0.66rem;
+    margin-bottom: 4px;
+  }
+
+  .daily-summary-card {
+    display: none;
+  }
+
+  .hud-right-stack {
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    gap: 5px;
+    max-width: 215px;
+  }
+
+  .hud-top-right {
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .speed-btn,
+  .action-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 6px 8px;
+    font-size: 0.72rem;
+  }
+
+  .save-controls {
+    width: 100%;
+    min-width: 0;
+    gap: 5px;
+  }
+
+  .save-btn {
+    min-height: 44px;
+    padding: 6px 8px;
+    font-size: 0.72rem;
+  }
+
+  .staff-panel {
+    background: var(--forest-panel-mobile);
+    width: 100%;
+    min-width: 0;
+    max-height: calc(100dvh - 180px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    padding: 6px 8px;
+    border-radius: 12px;
+  }
+
+  .hire-btn {
+    min-height: 44px;
+    padding: 6px 8px;
+    font-size: 0.7rem;
+  }
+
+  .build-toolbar {
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    padding: 6px 8px;
+    gap: 6px;
+    border-radius: 14px;
+    max-width: calc(100vw - 20px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  }
+
+  .tool-btn {
+    min-height: 44px;
+    padding: 6px 10px;
   }
 }
