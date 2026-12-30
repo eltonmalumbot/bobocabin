@@ -5319,9 +5319,9 @@
       group.add(trunk);
 
       const layers = [
-        { r: 0.34, h: 0.42, y: 0.42, color: 0x153522, wiltedColor: 0x6f683d },
-        { r: 0.27, h: 0.38, y: 0.68, color: 0x1d472e, wiltedColor: 0x827848 },
-        { r: 0.19, h: 0.34, y: 0.91, color: 0x26593a, wiltedColor: 0x948752 },
+        { r: 0.34, h: 0.42, y: 0.42, color: 0x153522, wiltedColor: 0x7c5329 },
+        { r: 0.27, h: 0.38, y: 0.68, color: 0x1d472e, wiltedColor: 0xa87632 },
+        { r: 0.19, h: 0.34, y: 0.91, color: 0x26593a, wiltedColor: 0xcfa042 },
       ];
       const foliageMats = [];
       for (const l of layers) {
@@ -6335,9 +6335,9 @@
             Math.sin(windTime * 4.4 + phase * 1.4) * (amp * 0.3);
           ud.stemGroup.rotation.x = Math.cos(windTime * 1.9 + phase * 0.9) * (amp * 0.55);
           ud.stemGroup.scale.y = wilted ? 0.82 : 1;
-          if (ud.stemMat) ud.stemMat.color.setHex(wilted ? 0x7b7848 : 0x3b8c4a);
-          if (ud.petalMat) ud.petalMat.color.setHex(wilted ? 0xa56c6c : 0xe63946);
-          if (ud.centerMat) ud.centerMat.color.setHex(wilted ? 0xb59b59 : 0xffd95a);
+          if (ud.stemMat) ud.stemMat.color.setHex(wilted ? 0x8a6534 : 0x3b8c4a);
+          if (ud.petalMat) ud.petalMat.color.setHex(wilted ? 0xc9963b : 0xe63946);
+          if (ud.centerMat) ud.centerMat.color.setHex(wilted ? 0x7a5428 : 0xffd95a);
           if (ud.wiltBadge) {
             ud.wiltBadge.visible = wilted;
             if (wilted) {
