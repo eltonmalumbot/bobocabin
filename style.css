@@ -780,6 +780,31 @@ body {
   background: #eab308;
 }
 
+.role-chef {
+  background: #f8fafc;
+  box-shadow: inset 0 0 0 1.5px #c8553d;
+}
+
+.hire-btn.locked {
+  opacity: 0.52;
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.hire-btn.locked:hover {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(244, 201, 93, 0.25);
+}
+
+.hire-lock-note {
+  display: block;
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: #f4c95d;
+  opacity: 0.92;
+  margin-top: 1px;
+}
+
 .staff-list {
   list-style: none;
   display: flex;
@@ -1003,6 +1028,18 @@ body {
   );
 }
 
+.swatch-reception-kitchen {
+  background: linear-gradient(135deg, #1f2429 0 42%, #1b8a5a 42% 54%, #a86234 54% 100%);
+}
+
+.swatch-housekeeping-room {
+  background: linear-gradient(180deg, #4da3ff 0 38%, #262c33 38% 100%);
+}
+
+.swatch-technician-room {
+  background: linear-gradient(180deg, #eab308 0 38%, #262c33 38% 100%);
+}
+
 .swatch-kitchen {
   background: linear-gradient(180deg, #c8553d 0 46%, #e6d2b5 46% 100%);
 }
@@ -1012,7 +1049,13 @@ body {
 }
 
 .swatch-toilet {
-  background: linear-gradient(180deg, #2a8c7a 0 44%, #daf0e8 44% 100%);
+  background: repeating-linear-gradient(
+    90deg,
+    #1b2028 0,
+    #1b2028 5px,
+    #c89b54 5px,
+    #c89b54 7px
+  );
 }
 
 .swatch-demolish {
@@ -1229,10 +1272,51 @@ body {
   border-color: rgba(255, 255, 255, 0.12);
 }
 
+/* Banner Peringatan Status Resort */
+.resort-alert-banner {
+  position: fixed;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 24;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  background: rgba(34, 22, 18, 0.92);
+  border: 1px solid rgba(244, 201, 93, 0.48);
+  color: #ffe29a;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  box-shadow: var(--shadow-panel);
+  backdrop-filter: blur(8px);
+  max-width: min(460px, calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+}
+
+.resort-alert-banner.danger {
+  background: rgba(64, 20, 18, 0.94);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+}
+
+.resort-alert-banner.warn {
+  background: rgba(52, 34, 14, 0.93);
+  border-color: rgba(251, 191, 36, 0.58);
+  color: #fde68a;
+}
+
+.resort-alert-banner.hidden {
+  display: none;
+}
+
 /* Toast Notifikasi */
 .toast-container {
   position: fixed;
-  top: calc(16px + env(safe-area-inset-top, 0px));
+  top: calc(56px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -1775,6 +1859,7 @@ body.in-landing .hud-left-stack,
 body.in-landing .hud-right-stack,
 body.in-landing .zoom-controls,
 body.in-landing .build-toolbar,
+body.in-landing .resort-alert-banner,
 body.in-landing .toast-container,
 body.in-landing .tile-tooltip {
   opacity: 0;

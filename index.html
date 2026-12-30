@@ -192,13 +192,17 @@
         </div>
       </div>
       <div class="hire-list">
-        <button class="hire-btn" data-hire-role="housekeeping" title="Membersihkan kabin kotor">
+        <button class="hire-btn" data-hire-role="housekeeping" title="Membersihkan kabin kotor (Butuh Ruang HK)">
           <span class="hire-role-name"><span class="role-dot role-housekeeping"></span>Housekeeping</span>
           <span class="hire-meta">150 · <span class="hire-wage">40/hr</span></span>
         </button>
-        <button class="hire-btn" data-hire-role="reception" title="Mempercepat proses check-in tamu">
+        <button class="hire-btn" data-hire-role="reception" title="Mempercepat proses check-in tamu (Butuh Resepsionis & Dapur)">
           <span class="hire-role-name"><span class="role-dot role-reception"></span>Reception</span>
           <span class="hire-meta">140 · <span class="hire-wage">30/hr</span></span>
+        </button>
+        <button class="hire-btn" data-hire-role="chef" title="Mengantar makanan ke kabin tamu (+15/antar · Butuh Resepsionis & Dapur)">
+          <span class="hire-role-name"><span class="role-dot role-chef"></span>Koki</span>
+          <span class="hire-meta">160 · <span class="hire-wage">35/hr</span></span>
         </button>
         <button class="hire-btn" data-hire-role="room_service" title="Mengantar layanan ke tamu yang menginap (+25)">
           <span class="hire-role-name"><span class="role-dot role-room_service"></span>Room Service</span>
@@ -208,7 +212,7 @@
           <span class="hire-role-name"><span class="role-dot role-gardener"></span>Gardener</span>
           <span class="hire-meta">120 · <span class="hire-wage">25/hr</span></span>
         </button>
-        <button class="hire-btn" data-hire-role="technician" title="Memperbaiki kabin yang rusak">
+        <button class="hire-btn" data-hire-role="technician" title="Memperbaiki kabin yang rusak (Butuh Ruang Teknisi)">
           <span class="hire-role-name"><span class="role-dot role-technician"></span>Technician</span>
           <span class="hire-meta">220 · <span class="hire-wage">50/hr</span></span>
         </button>
@@ -222,9 +226,12 @@
   <!-- Kontrol Zoom Peta 3D -->
   <div class="zoom-controls" aria-label="Kontrol Zoom Peta">
     <button class="zoom-btn" id="zoomInBtn" type="button" title="Perbesar peta (Zoom In)" aria-label="Zoom In">+</button>
-    <button class="zoom-btn zoom-level-btn" id="zoomResetBtn" type="button" title="Reset zoom ke 100%" aria-label="Reset Zoom">100%</button>
+    <button class="zoom-btn zoom-level-btn" id="zoomResetBtn" type="button" title="Reset zoom & posisi peta" aria-label="Reset Zoom">100%</button>
     <button class="zoom-btn" id="zoomOutBtn" type="button" title="Perkecil peta (Zoom Out)" aria-label="Zoom Out">−</button>
   </div>
+
+  <!-- Banner Peringatan Status Resort -->
+  <div class="resort-alert-banner hidden" id="resortAlertBanner" role="status" aria-live="polite"></div>
 
   <!-- Toast Notifikasi -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
@@ -277,18 +284,25 @@
         <span class="tool-meta">Biaya 40 · +3/jam</span>
       </span>
     </button>
-    <button class="tool-btn" data-tool="kitchen" title="Bonus pendapatan +5/jam ke semua kabin yang sedang ditempati tamu">
-      <span class="tool-swatch swatch-kitchen"></span>
+    <button class="tool-btn" data-tool="reception_kitchen" title="Kantor Resepsionis & Dapur: syarat rekrut Resepsionis & Koki, check-in cepat + bonus +5/jam">
+      <span class="tool-swatch swatch-reception-kitchen"></span>
       <span class="tool-info">
-        <span class="tool-name">Dapur</span>
-        <span class="tool-meta">Biaya 400 · +5/jam</span>
+        <span class="tool-name">Resepsionis &amp; Dapur</span>
+        <span class="tool-meta">Biaya 500 · Lobi + Dapur</span>
       </span>
     </button>
-    <button class="tool-btn" data-tool="reception" title="Mempercepat check-in tamu">
-      <span class="tool-swatch swatch-reception"></span>
+    <button class="tool-btn" data-tool="housekeeping_room" title="Ruang operasional Housekeeping (syarat rekrut Housekeeping)">
+      <span class="tool-swatch swatch-housekeeping-room"></span>
       <span class="tool-info">
-        <span class="tool-name">Resepsionis</span>
-        <span class="tool-meta">Biaya 300 · Check-in cepat</span>
+        <span class="tool-name">Ruang HK</span>
+        <span class="tool-meta">Biaya 250 · Untuk HK</span>
+      </span>
+    </button>
+    <button class="tool-btn" data-tool="technician_room" title="Ruang operasional Teknisi (syarat rekrut Technician)">
+      <span class="tool-swatch swatch-technician-room"></span>
+      <span class="tool-info">
+        <span class="tool-name">Ruang Teknisi</span>
+        <span class="tool-meta">Biaya 250 · Untuk Teknisi</span>
       </span>
     </button>
     <button class="tool-btn" data-tool="toilet" title="Menambah kepuasan tamu (+3/jam ke kabin terdekat)">
