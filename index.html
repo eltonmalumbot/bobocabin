@@ -99,6 +99,8 @@
         <span id="timeOfDayValue">Pagi Sejuk</span>
         <span class="divider">•</span>
         <span class="weather-badge sunny" id="weatherValue" title="Cuaca hari ini">☀ Cerah</span>
+        <span class="rating-badge" id="ratingValue" title="Rating Resort">★ 4.2</span>
+        <span class="event-badge hidden" id="eventBadge" title="Event Hari Ini"></span>
       </div>
       <div class="today-summary" id="todaySummary" aria-label="Ringkasan Harian Berjalan">
         <span>H1: <strong class="summary-val income">+0</strong> · <strong class="summary-val expense">-0</strong></span>
@@ -111,6 +113,7 @@
         <button class="info-save-btn save-primary" id="saveGameBtn" type="button" title="Simpan progres ke localStorage">Save</button>
         <button class="info-save-btn" id="loadInfoBtn" type="button" title="Muat progres terakhir dari localStorage">Load</button>
       </div>
+      <button class="parking-upgrade-btn" id="upgradeParkingBtn" type="button" title="Perluas slot parkiran mobil">🚗 Parkir 3/6 · +1 (300)</button>
       <div class="auth-bar" id="authBar" aria-label="Akun Google">
         <div id="authSignedOut" class="auth-signed-out">
           <button class="google-login-btn" id="googleLoginBtn" type="button" title="Masuk dengan akun Gmail / Google">
@@ -153,6 +156,30 @@
           <span>Profit Harian</span>
           <span class="summary-val" id="summaryProfit">+0</span>
         </div>
+      </div>
+    </section>
+
+    <section class="resort-extras-card" id="resortExtrasCard" aria-label="Misi Harian dan Ulasan Tamu">
+      <div class="extras-header">
+        <span class="extras-title">Misi &amp; Ulasan</span>
+        <button
+          class="staff-toggle-btn"
+          id="extrasToggleBtn"
+          type="button"
+          aria-expanded="true"
+          aria-label="Perkecil panel misi dan ulasan"
+          title="Perkecil / buka panel misi & ulasan"
+        >−</button>
+      </div>
+      <div class="extras-body">
+        <div class="extras-section-label">Misi Hari Ini</div>
+        <ul class="missions-list" id="missionsList">
+          <li class="extras-empty">Memuat misi...</li>
+        </ul>
+        <div class="extras-section-label">Ulasan Tamu</div>
+        <ul class="reviews-list" id="reviewsList">
+          <li class="extras-empty">Belum ada ulasan tamu.</li>
+        </ul>
       </div>
     </section>
   </div>

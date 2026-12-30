@@ -80,8 +80,15 @@ body {
   left: calc(16px + env(safe-area-inset-left, 0px));
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   z-index: 10;
+  max-height: calc(100vh - 236px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.hud-left-stack::-webkit-scrollbar {
+  display: none;
 }
 
 .hud-top-left {
@@ -2074,4 +2081,179 @@ body.in-landing .tile-tooltip {
   .landing-note {
     margin-top: 8px;
   }
+}
+
+/* =========================================================================
+   FASE 1: RATING, EVENT HARIAN, UPGRADE PARKIR, MISI & ULASAN TAMU
+   ========================================================================= */
+.rating-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #ffe066;
+  background: rgba(244, 201, 93, 0.16);
+  border: 1px solid rgba(244, 201, 93, 0.35);
+}
+
+.event-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: #fde68a;
+  background: rgba(234, 88, 12, 0.28);
+  border: 1px solid rgba(251, 146, 60, 0.45);
+}
+
+.event-badge.hidden {
+  display: none;
+}
+
+.parking-upgrade-btn {
+  width: 100%;
+  margin-top: 6px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(244, 201, 93, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f7f3;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.parking-upgrade-btn:hover:not(:disabled) {
+  background: rgba(244, 201, 93, 0.16);
+  border-color: rgba(244, 201, 93, 0.55);
+}
+
+.parking-upgrade-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.resort-extras-card {
+  background: var(--panel-bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 10px 12px;
+  box-shadow: var(--shadow-panel);
+  backdrop-filter: blur(10px);
+  width: 100%;
+  max-width: 268px;
+}
+
+.extras-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.extras-title {
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--warm-yellow);
+}
+
+.resort-extras-card.collapsed .extras-body {
+  display: none;
+}
+
+.extras-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.extras-section-label {
+  font-size: 0.67rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted-sage);
+}
+
+.missions-list,
+.reviews-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mission-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.72rem;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #e6efe6;
+}
+
+.mission-item.done {
+  background: rgba(64, 184, 115, 0.16);
+  border-color: rgba(64, 184, 115, 0.38);
+  color: #a7f3d0;
+}
+
+.mission-meta {
+  font-weight: 700;
+  color: var(--warm-yellow);
+  white-space: nowrap;
+  font-size: 0.69rem;
+}
+
+.mission-item.done .mission-meta {
+  color: #6ee7b7;
+}
+
+.review-item {
+  font-size: 0.7rem;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.review-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 2px;
+  color: #e9f2e9;
+}
+
+.review-stars {
+  color: #ffe066;
+  font-size: 0.68rem;
+  letter-spacing: 0.5px;
+}
+
+.review-body {
+  color: var(--muted-sage);
+  line-height: 1.3;
+  font-style: italic;
+}
+
+.extras-empty {
+  font-size: 0.7rem;
+  color: var(--muted-sage);
+  opacity: 0.8;
 }

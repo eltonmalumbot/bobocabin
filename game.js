@@ -61,6 +61,8 @@
     },
     parking: {
       slots: 3,
+      maxSlots: 6,
+      upgradeCosts: [300, 450, 600], // 3->4 (300), 4->5 (450), 5->6 (600)
       parkSeconds: 2,
       maxWaitSeconds: 10,
       driveInSeconds: 1.0,
@@ -77,6 +79,76 @@
       careSeconds: 3.0,
     },
   };
+
+  const DAILY_EVENTS = {
+    normal: {
+      id: "normal",
+      label: "Hari Biasa",
+      shortBadge: "",
+      desc: "Operasional normal Bobocabin Cikole.",
+      spawnMult: 1.0,
+      paymentMult: 1.0,
+      campfireMult: 1.0,
+      playgroundMult: 1.0,
+      ratingBonus: 0,
+    },
+    weekend: {
+      id: "weekend",
+      label: "Weekend Ramai",
+      shortBadge: "🎉 Weekend",
+      desc: "Akhir pekan! Kedatangan tamu +60% & tarif check-out +25%.",
+      spawnMult: 1.6,
+      paymentMult: 1.25,
+      campfireMult: 1.0,
+      playgroundMult: 1.0,
+      ratingBonus: 0.05,
+    },
+    campfire_fest: {
+      id: "campfire_fest",
+      label: "Festival Api Unggun",
+      shortBadge: "🔥 Fest. Api",
+      desc: "Bonus harian Api Unggun & Area BBQ menjadi 2x lipat!",
+      spawnMult: 1.25,
+      paymentMult: 1.05,
+      campfireMult: 2.0,
+      playgroundMult: 1.0,
+      ratingBonus: 0.1,
+    },
+    school_holiday: {
+      id: "school_holiday",
+      label: "Libur Sekolah",
+      shortBadge: "🎒 Libur Sekolah",
+      desc: "Keluarga berdatangan! Tamu +45% & bonus Playground 2x lipat.",
+      spawnMult: 1.45,
+      paymentMult: 1.1,
+      campfireMult: 1.0,
+      playgroundMult: 2.0,
+      ratingBonus: 0.05,
+    },
+    thick_fog: {
+      id: "thick_fog",
+      label: "Kabut Tebal Cikole",
+      shortBadge: "🌫 Kabut Syahdu",
+      desc: "Suasana berkabut khas Cikole! Kabin Deluxe/Hot Tub/Executive +15% & rating +0.2.",
+      spawnMult: 1.0,
+      paymentMult: 1.15,
+      campfireMult: 1.5,
+      playgroundMult: 1.0,
+      ratingBonus: 0.2,
+    },
+  };
+
+  function rollDailyEvent(dayNum) {
+    if (dayNum <= 1) return "normal";
+    // Setiap hari ke-6 dan ke-7 adalah Weekend Ramai
+    const mod = dayNum % 7;
+    if (mod === 6 || mod === 0) return "weekend";
+    const r = Math.random();
+    if (r < 0.5) return "normal";
+    if (r < 0.67) return "campfire_fest";
+    if (r < 0.84) return "school_holiday";
+    return "thick_fog";
+  }
 
   const WEATHER = {
     sunnyChance: 0.7,
@@ -424,6 +496,12 @@
     day: 1,
     dayProgress: 0, // 0..1
     weather: rollDailyWeather(), // "sunny" | "rain"
+    dailyEvent: "normal",
+    parkingSlots: ECONOMY.parking.slots,
+    rating: 4.2,
+    ratingCount: 3,
+    reviews: [],
+    dailyMissions: [],
     profit: 0,
     dayIncome: 0,
     dayProfit: 0,
@@ -502,6 +580,7 @@
     hoverBorderMat: null,
     hoverAlpha: 0,
     gridTileMeshes: [],
+    parkingGroup: null,
     pathsGroup: null,
     buildingsGroup: null,
     charactersGroup: null,
@@ -536,6 +615,13 @@
   const guestEl = document.getElementById("guestValue");
   const timeOfDayEl = document.getElementById("timeOfDayValue");
   const weatherEl = document.getElementById("weatherValue");
+  const ratingEl = document.getElementById("ratingValue");
+  const eventBadgeEl = document.getElementById("eventBadge");
+  const upgradeParkingBtn = document.getElementById("upgradeParkingBtn");
+  const resortExtrasCardEl = document.getElementById("resortExtrasCard");
+  const extrasToggleBtn = document.getElementById("extrasToggleBtn");
+  const missionsListEl = document.getElementById("missionsList");
+  const reviewsListEl = document.getElementById("reviewsList");
   const todaySummaryEl = document.getElementById("todaySummary");
   const dayProgressFillEl = document.getElementById("dayProgressFill");
   const tileTooltipEl = document.getElementById("tileTooltip");
@@ -943,7 +1029,7 @@
   }
 
   function getParkingSlotWorldPos(slotIndex) {
-    const slots = ECONOMY.parking.slots;
+    const slots = Math.max(ECONOMY.parking.slots, state.parkingSlots || ECONOMY.parking.slots);
     const spacing = 1.25;
     return {
       x: (slotIndex - (slots - 1) / 2) * spacing,
@@ -978,6 +1064,7 @@
   }
 
   function findFreeParkingSlot() {
+    const slots = Math.max(ECONOMY.parking.slots, state.parkingSlots || ECONOMY.parking.slots);
     const occupied = new Set();
     for (const g of state.guests) {
       if (
@@ -987,10 +1074,336 @@
         occupied.add(g.parkingSlot);
       }
     }
-    for (let i = 0; i < ECONOMY.parking.slots; i++) {
+    for (let i = 0; i < slots; i++) {
       if (!occupied.has(i)) return i;
     }
     return null;
+  }
+
+  // =========================================================================
+  // FASE 1: EVENT HARIAN, RATING & ULASAN TAMU, MISI HARIAN, UPGRADE PARKIR
+  // =========================================================================
+  function getCurrentDailyEvent() {
+    return DAILY_EVENTS[state.dailyEvent] || DAILY_EVENTS.normal;
+  }
+
+  function getParkingUpgradeCost() {
+    const cur = state.parkingSlots || ECONOMY.parking.slots;
+    if (cur >= ECONOMY.parking.maxSlots) return null;
+    const idx = cur - ECONOMY.parking.slots;
+    const costs = ECONOMY.parking.upgradeCosts || [300, 450, 600];
+    return costs[Math.min(idx, costs.length - 1)];
+  }
+
+  function rebuildParkingLot3D() {
+    if (!threeState.initialized || !threeState.parkingGroup) return;
+    const grp = threeState.parkingGroup;
+    while (grp.children.length > 0) {
+      grp.remove(grp.children[0]);
+    }
+
+    const slotCount = Math.max(ECONOMY.parking.slots, state.parkingSlots || ECONOMY.parking.slots);
+    const parkingZ = GRID_SIZE / 2 + 1.55;
+    const slotSpacing = 1.25;
+    const parkingW = slotCount * slotSpacing + 0.65;
+    const parkingD = 1.95;
+
+    const asphaltMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(parkingW, 0.045, parkingD),
+      new THREE.MeshStandardMaterial({ color: 0x3b4047, roughness: 0.92 })
+    );
+    asphaltMesh.position.set(0, 0.004, parkingZ);
+    asphaltMesh.receiveShadow = true;
+    grp.add(asphaltMesh);
+
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xf1f5f9 });
+    for (let i = 0; i <= slotCount; i++) {
+      const lx = (i - slotCount / 2) * slotSpacing;
+      const divider = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.01, 1.38), lineMat);
+      divider.position.set(lx, 0.032, parkingZ - 0.06);
+      grp.add(divider);
+    }
+    const frontLine = new THREE.Mesh(
+      new THREE.BoxGeometry(slotCount * slotSpacing + 0.055, 0.01, 0.055),
+      lineMat
+    );
+    frontLine.position.set(0, 0.032, parkingZ - 0.74);
+    grp.add(frontLine);
+
+    // Tiang gerbang kayu + lampu bollard hitam rendah khas Cikole
+    const gatePostMat = new THREE.MeshStandardMaterial({ color: 0x5c3c26, roughness: 0.9 });
+    const bollardMat = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.55, metalness: 0.35 });
+    const bollardGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xffe8a3,
+      emissive: 0xffcf56,
+      emissiveIntensity: 0.9,
+      roughness: 0.25,
+    });
+    for (const gx of [-1.05, 1.05]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.42, 0.11), gatePostMat);
+      post.position.set(gx, 0.22, GRID_SIZE / 2 + 0.42);
+      post.castShadow = true;
+      grp.add(post);
+
+      const bollard = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.24, 0.075), bollardMat);
+      bollard.position.set(gx * 1.48, 0.12, GRID_SIZE / 2 + 0.55);
+      bollard.castShadow = true;
+      grp.add(bollard);
+
+      const bollardLens = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.08), bollardGlowMat);
+      bollardLens.position.set(gx * 1.48, 0.21, GRID_SIZE / 2 + 0.55);
+      grp.add(bollardLens);
+    }
+
+    // Plang ikonik "BOBOCABIN CIKOLE" hijau tua berhuruf putih di sisi kanan gerbang
+    const tex = threeState.textures || {};
+    const signGroup = new THREE.Group();
+    const signPoleMat = new THREE.MeshStandardMaterial({ color: 0x1c2026, roughness: 0.55, metalness: 0.4 });
+    for (const px of [-0.42, 0.42]) {
+      const sPole = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.68, 0.05), signPoleMat);
+      sPole.position.set(px, 0.34, 0);
+      sPole.castShadow = true;
+      signGroup.add(sPole);
+    }
+    const signBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(1.12, 0.48, 0.06),
+      [
+        signPoleMat,
+        signPoleMat,
+        signPoleMat,
+        signPoleMat,
+        new THREE.MeshStandardMaterial({
+          map: tex.bobocabinSign || null,
+          color: tex.bobocabinSign ? 0xffffff : 0x165c3b,
+          roughness: 0.55,
+        }),
+        new THREE.MeshStandardMaterial({ color: 0x144e32, roughness: 0.65 }),
+      ]
+    );
+    signBoard.position.set(0, 0.64, 0);
+    signBoard.castShadow = true;
+    signGroup.add(signBoard);
+    signGroup.position.set(Math.max(2.35, parkingW / 2 + 0.72), 0, GRID_SIZE / 2 + 0.42);
+    grp.add(signGroup);
+  }
+
+  function upgradeParkingSlots() {
+    if (state.gameStatus !== "playing") return;
+    const cost = getParkingUpgradeCost();
+    if (cost === null) {
+      showToast("Parkiran sudah mencapai kapasitas maksimal (6 slot)!");
+      return;
+    }
+    if (state.balance < cost) {
+      showToast(`Saldo tidak cukup! Butuh ${cost} untuk memperluas parkiran.`, true);
+      return;
+    }
+    state.balance -= cost;
+    state.parkingSlots = Math.min(ECONOMY.parking.maxSlots, (state.parkingSlots || 3) + 1);
+    rebuildParkingLot3D();
+    recordMissionProgress("build_or_upgrade", 1);
+    showToast(`Parkiran diperluas menjadi ${state.parkingSlots} slot mobil! (-${cost})`);
+    updateHUD();
+    updateResortExtrasUI();
+    saveProgress();
+  }
+
+  const GUEST_NAMES = [
+    "Rina", "Budi", "Salsa", "Dimas", "Nadia", "Fajar",
+    "Ayu", "Reza", "Putri", "Kevin", "Citra", "Andi",
+  ];
+
+  function addGuestReview(stars, text, guestName) {
+    const clamped = Math.max(1, Math.min(5, stars));
+    const total = state.rating * state.ratingCount + clamped;
+    state.ratingCount = Math.min(80, state.ratingCount + 1);
+    // Weighted rolling average agar perubahan rating terasa responsif
+    state.rating = Math.max(1.0, Math.min(5.0, (state.rating * 0.86) + (clamped * 0.14)));
+    if (state.ratingCount <= 8) {
+      state.rating = Math.max(1.0, Math.min(5.0, total / state.ratingCount));
+    }
+
+    const name = guestName || GUEST_NAMES[Math.floor(Math.random() * GUEST_NAMES.length)];
+    state.reviews.unshift({
+      name,
+      stars: Math.round(clamped),
+      text,
+      day: state.day,
+    });
+    if (state.reviews.length > 6) {
+      state.reviews.length = 6;
+    }
+    updateResortExtrasUI();
+  }
+
+  function computeGuestReviewForCheckout(cell, r, c, foodServed) {
+    const variant = getCabinVariant(cell);
+    const ev = getCurrentDailyEvent();
+    const facilityBonus = getCabinFacilityBonus(r, c);
+    let score = 3.8 + (ev.ratingBonus || 0);
+    let praise = "Suasana hutan pinus Cikole tenang dan nyaman!";
+
+    if (variant === "executive") {
+      score += 0.9;
+      praise = "Executive Cabin-nya super luas & megah, worth it banget!";
+    } else if (variant === "deluxe_hottub") {
+      score += 0.75;
+      praise = "Berendam di Hot Tub hangat sambil lihat pinus, juara!";
+    } else if (variant === "deluxe") {
+      score += 0.45;
+      praise = "Kabin Deluxe-nya terang, jendela panoramiknya keren!";
+    }
+
+    if (foodServed) {
+      score += 0.3;
+      praise = "Makanan hangat langsung diantar Koki ke kabin, mantap!";
+    } else if (facilityBonus >= 15) {
+      score += 0.35;
+      praise = "Api unggun & fasilitas sekitarnya bikin betah nginep!";
+    }
+
+    if (state.weather === "rain" && variant === "standard") {
+      score += 0.1;
+      praise = "Hujan gerimis di Cikole bikin suasana kabin makin syahdu.";
+    }
+
+    const finalScore = Math.max(3.0, Math.min(5.0, score + (Math.random() - 0.35) * 0.35));
+    addGuestReview(finalScore, praise);
+  }
+
+  function generateDailyMissions(dayNum) {
+    const scale = Math.min(2.5, 1 + (Math.max(1, dayNum) - 1) * 0.18);
+    const pool = [
+      {
+        id: `m_guests_${dayNum}`,
+        type: "serve_guests",
+        label: `Layani ${Math.max(3, Math.round(3 * scale))} tamu check-out`,
+        target: Math.max(3, Math.round(3 * scale)),
+        progress: 0,
+        reward: Math.round(180 * scale),
+        done: false,
+      },
+      {
+        id: `m_income_${dayNum}`,
+        type: "earn_income",
+        label: `Raih pemasukan ${Math.round(250 * scale)} hari ini`,
+        target: Math.round(250 * scale),
+        progress: 0,
+        reward: Math.round(160 * scale),
+        done: false,
+      },
+      {
+        id: `m_build_${dayNum}`,
+        type: "build_or_upgrade",
+        label: "Bangun/upgrade 1 kabin atau fasilitas",
+        target: 1,
+        progress: 0,
+        reward: Math.round(200 * scale),
+        done: false,
+      },
+      {
+        id: `m_clean_${dayNum}`,
+        type: "clean_cabins",
+        label: `Bersihkan ${Math.max(2, Math.round(2 * scale))} kabin kotor`,
+        target: Math.max(2, Math.round(2 * scale)),
+        progress: 0,
+        reward: Math.round(150 * scale),
+        done: false,
+      },
+    ];
+    // Pilih 2 misi bervariasi tiap hari berdasarkan nomor hari
+    const first = pool[(dayNum - 1) % pool.length];
+    const second = pool[(dayNum + 1) % pool.length];
+    return [first, second];
+  }
+
+  function recordMissionProgress(type, amount = 1) {
+    if (!state.dailyMissions || state.dailyMissions.length === 0) return;
+    let changed = false;
+    for (const m of state.dailyMissions) {
+      if (m.done || m.type !== type) continue;
+      m.progress = Math.min(m.target, (m.progress || 0) + amount);
+      changed = true;
+      if (m.progress >= m.target) {
+        m.done = true;
+        state.balance += m.reward;
+        state.profit += m.reward;
+        state.dayIncome += m.reward;
+        state.dayProfit += m.reward;
+        showToast(`🎯 Misi Selesai: ${m.label} (+${m.reward})`);
+      }
+    }
+    if (changed) {
+      updateResortExtrasUI();
+      updateHUD();
+    }
+  }
+
+  function updateResortExtrasUI() {
+    if (ratingEl) {
+      ratingEl.textContent = `★ ${state.rating.toFixed(1)}`;
+      ratingEl.title = `Rating Resort ${state.rating.toFixed(1)}/5.0 (${state.ratingCount} ulasan)`;
+    }
+
+    if (eventBadgeEl) {
+      const ev = getCurrentDailyEvent();
+      if (ev.id === "normal") {
+        eventBadgeEl.classList.add("hidden");
+        eventBadgeEl.textContent = "";
+      } else {
+        eventBadgeEl.textContent = ev.shortBadge;
+        eventBadgeEl.title = `${ev.label}: ${ev.desc}`;
+        eventBadgeEl.classList.remove("hidden");
+      }
+    }
+
+    if (upgradeParkingBtn) {
+      const cur = state.parkingSlots || ECONOMY.parking.slots;
+      const cost = getParkingUpgradeCost();
+      if (cost === null) {
+        upgradeParkingBtn.textContent = `🚗 Parkir Maks (${cur}/${ECONOMY.parking.maxSlots})`;
+        upgradeParkingBtn.disabled = true;
+        upgradeParkingBtn.title = "Kapasitas parkiran sudah maksimal";
+      } else {
+        upgradeParkingBtn.textContent = `🚗 Parkir ${cur}/${ECONOMY.parking.maxSlots} · +1 (${cost})`;
+        upgradeParkingBtn.disabled = state.balance < cost;
+        upgradeParkingBtn.title = `Perluas parkiran jadi ${cur + 1} slot mobil (Biaya ${cost})`;
+      }
+    }
+
+    if (missionsListEl) {
+      const missions = state.dailyMissions || [];
+      if (missions.length === 0) {
+        missionsListEl.innerHTML = '<li class="extras-empty">Belum ada misi aktif.</li>';
+      } else {
+        missionsListEl.innerHTML = missions
+          .map(
+            (m) =>
+              `<li class="mission-item ${m.done ? "done" : ""}">
+                <span class="mission-text">${m.done ? "✓ " : ""}${m.label}</span>
+                <span class="mission-meta">${m.done ? `+${m.reward}` : `${m.progress}/${m.target} · +${m.reward}`}</span>
+              </li>`
+          )
+          .join("");
+      }
+    }
+
+    if (reviewsListEl) {
+      const revs = (state.reviews || []).slice(0, 3);
+      if (revs.length === 0) {
+        reviewsListEl.innerHTML = '<li class="extras-empty">Belum ada ulasan tamu.</li>';
+      } else {
+        reviewsListEl.innerHTML = revs
+          .map((rv) => {
+            const starStr = "★".repeat(rv.stars) + "☆".repeat(Math.max(0, 5 - rv.stars));
+            return `<li class="review-item">
+              <div class="review-head"><strong>${rv.name}</strong><span class="review-stars">${starStr}</span></div>
+              <div class="review-body">"${rv.text}"</div>
+            </li>`;
+          })
+          .join("");
+      }
+    }
   }
 
   function spawnDepartingCar(fromX, fromZ, color) {
@@ -1706,6 +2119,12 @@
         day: state.day,
         dayProgress: state.dayProgress,
         weather: state.weather,
+        dailyEvent: state.dailyEvent || "normal",
+        parkingSlots: state.parkingSlots || ECONOMY.parking.slots,
+        rating: typeof state.rating === "number" ? state.rating : 4.2,
+        ratingCount: typeof state.ratingCount === "number" ? state.ratingCount : 3,
+        reviews: Array.isArray(state.reviews) ? state.reviews.slice(0, 6) : [],
+        dailyMissions: Array.isArray(state.dailyMissions) ? state.dailyMissions : [],
         profit: state.profit,
         dayIncome: state.dayIncome,
         dayProfit: state.dayProfit,
@@ -1809,6 +2228,20 @@
     state.day = typeof data.day === "number" ? data.day : 1;
     state.dayProgress = typeof data.dayProgress === "number" ? data.dayProgress : 0;
     state.weather = data.weather === "rain" || data.weather === "sunny" ? data.weather : "sunny";
+    state.dailyEvent = DAILY_EVENTS[data.dailyEvent] ? data.dailyEvent : "normal";
+    state.parkingSlots =
+      typeof data.parkingSlots === "number"
+        ? Math.max(ECONOMY.parking.slots, Math.min(ECONOMY.parking.maxSlots, data.parkingSlots))
+        : ECONOMY.parking.slots;
+    state.rating =
+      typeof data.rating === "number" ? Math.max(1, Math.min(5, data.rating)) : 4.2;
+    state.ratingCount = typeof data.ratingCount === "number" ? data.ratingCount : 3;
+    state.reviews = Array.isArray(data.reviews) ? data.reviews.slice(0, 6) : [];
+    state.dailyMissions =
+      Array.isArray(data.dailyMissions) && data.dailyMissions.length > 0
+        ? data.dailyMissions
+        : generateDailyMissions(state.day);
+    rebuildParkingLot3D();
     state.profit = typeof data.profit === "number" ? data.profit : 0;
     state.dayIncome = typeof data.dayIncome === "number" ? data.dayIncome : 0;
     state.dayProfit = typeof data.dayProfit === "number" ? data.dayProfit : 0;
@@ -1930,6 +2363,13 @@
     state.day = 1;
     state.dayProgress = 0;
     state.weather = rollDailyWeather();
+    state.dailyEvent = "normal";
+    state.parkingSlots = ECONOMY.parking.slots;
+    state.rating = 4.2;
+    state.ratingCount = 3;
+    state.reviews = [];
+    state.dailyMissions = generateDailyMissions(1);
+    rebuildParkingLot3D();
     state.profit = 0;
     state.dayIncome = 0;
     state.dayProfit = 0;
@@ -2072,6 +2512,7 @@
     let bbqBonus = 0;
     let pathBonus = 0;
     let toiletBonus = 0;
+    let playgroundBonus = 0;
     const neighbors = getNeighbors(r, c, true);
     for (const n of neighbors) {
       if (!n.cell) continue;
@@ -2085,12 +2526,22 @@
       else if (n.cell.type === "bbq") bbqBonus += nDef.bonusPerCabin;
       else if (n.cell.type === "path") pathBonus += nDef.bonusPerCabin;
       else if (n.cell.type === "toilet") toiletBonus += nDef.bonusPerCabin;
+      else if (n.cell.type === "playground") playgroundBonus += nDef.bonusPerCabin;
     }
-    campfireBonus = Math.min(ECONOMY.facilities.campfire.maxBonusPerCabin, campfireBonus);
-    bbqBonus = Math.min(ECONOMY.facilities.bbq.maxBonusPerCabin, bbqBonus);
+    const ev = getCurrentDailyEvent();
+    campfireBonus = Math.round(
+      Math.min(ECONOMY.facilities.campfire.maxBonusPerCabin, campfireBonus) * (ev.campfireMult || 1)
+    );
+    bbqBonus = Math.round(
+      Math.min(ECONOMY.facilities.bbq.maxBonusPerCabin, bbqBonus) * (ev.campfireMult || 1)
+    );
     pathBonus = Math.min(ECONOMY.facilities.path.maxBonusPerCabin, pathBonus);
     toiletBonus = Math.min(ECONOMY.facilities.toilet.maxBonusPerCabin, toiletBonus);
-    return campfireBonus + bbqBonus + pathBonus + toiletBonus;
+    playgroundBonus = Math.round(
+      Math.min(ECONOMY.facilities.playground.maxBonusPerCabin, playgroundBonus) *
+        (ev.playgroundMult || 1)
+    );
+    return campfireBonus + bbqBonus + pathBonus + toiletBonus + playgroundBonus;
   }
 
   function getTotalDailyFacilityBonus() {
@@ -2184,11 +2635,18 @@
     state.day += 1;
     state.dayProgress = 0;
     state.weather = rollDailyWeather();
+    state.dailyEvent = rollDailyEvent(state.day);
+    state.dailyMissions = generateDailyMissions(state.day);
     wiltPlantsDaily();
     state.dayIncome = 0;
     state.dayProfit = 0;
+    const ev = getCurrentDailyEvent();
+    if (ev.id !== "normal") {
+      showToast(`${ev.shortBadge} ${ev.label}: ${ev.desc}`);
+    }
     updateHUD();
     updateDailySummaryCard();
+    updateResortExtrasUI();
     saveProgress();
   }
 
@@ -2349,6 +2807,7 @@
     showToast(
       `Kabin di-upgrade ke ${nextTier.label}! (+${nextTier.incomePerHour}/jam · +${nextTier.guestPayment}/tamu)`
     );
+    recordMissionProgress("build_or_upgrade", 1);
     updateHUD();
     saveProgress();
   }
@@ -2406,6 +2865,9 @@
 
     const pos = tileToPixelCenter(r, c);
     addFloatingText(pos.x, pos.y - 6, `-${def.cost}`, "#f5cba7");
+    if (!def.isPlant) {
+      recordMissionProgress("build_or_upgrade", 1);
+    }
     rebuildCabinPaths();
     updateHUD();
   }
@@ -2550,6 +3012,7 @@
     updateDailySummaryCard();
     updateHireButtonsState();
     updateResortAlerts();
+    updateResortExtrasUI();
     if (state.pendingAction) {
       updateBuildConfirmUI();
     }
@@ -2656,9 +3119,12 @@
         receptionBuildingCount * ECONOMY.facilities.reception.spawnRateBonus
     );
     const weatherSpawnMult = state.weather === "rain" ? WEATHER.rainGuestSpawnMultiplier : 1;
+    const ev = getCurrentDailyEvent();
+    const ratingSpawnMult = Math.max(0.75, Math.min(1.25, 1 + (state.rating - 4.0) * 0.2));
 
     // 1. Spawn tamu baru secara acak setiap beberapa detik
-    state.guestSpawnTimer -= scaledDt * (1 + receptionSpawnBoost) * weatherSpawnMult;
+    state.guestSpawnTimer -=
+      scaledDt * (1 + receptionSpawnBoost) * weatherSpawnMult * (ev.spawnMult || 1) * ratingSpawnMult;
     if (state.guestSpawnTimer <= 0) {
       spawnGuest();
       state.guestSpawnTimer =
@@ -2814,12 +3280,18 @@
         cell.stayProgress = Math.min(1, Math.max(0, 1 - g.stayTimer / g.stayDuration));
 
         if (g.stayTimer <= 0) {
-          // Check-out: bayar dasar (Standard / Deluxe / Hot Tub / Executive) + bonus bunga + bonus Dapur
+          // Check-out: bayar dasar (Standard / Deluxe / Hot Tub / Executive) + bonus bunga + bonus Dapur + Event & Rating
           const { flowerStayBonus } = getCabinPlantBonuses(g.cabin.r, g.cabin.c);
           const kitchenStayBonus = Math.round(getKitchenHourlyBonus() * (g.stayDuration || 0));
           const tierDef = CABIN_TIERS[getCabinVariant(cell)] || CABIN_TIERS.standard;
-          const baseCheckout = tierDef.guestPayment;
+          const hadFoodServed = Boolean(cell.foodServed);
+          const eventPayMult =
+            ev.id === "thick_fog" && tierDef.id === "standard" ? 1.0 : ev.paymentMult || 1.0;
+          const ratingPayMult = state.rating >= 4.5 ? 1.1 : 1.0;
+          const baseCheckout = Math.round(tierDef.guestPayment * eventPayMult * ratingPayMult);
           const totalPayment = baseCheckout + flowerStayBonus + kitchenStayBonus;
+          const cabinR = g.cabin.r;
+          const cabinC = g.cabin.c;
 
           cell.status = "dirty";
           cell.reservedBy = null;
@@ -2841,6 +3313,10 @@
           state.profit += totalPayment;
           state.dayIncome += totalPayment;
           state.dayProfit += totalPayment;
+
+          computeGuestReviewForCheckout(cell, cabinR, cabinC, hadFoodServed);
+          recordMissionProgress("serve_guests", 1);
+          recordMissionProgress("earn_income", totalPayment);
 
           addFloatingText(
             g.x,
@@ -3010,6 +3486,7 @@
             cell.assignedStaffId = null;
             cell.cleanProgress = 0;
             addFloatingText(s.x, s.y - state.board.tileSize * 0.35, "Bersih!", "#8ce99a");
+            recordMissionProgress("clean_cabins", 1);
             s.cabin = null;
             s.state = "idle";
             s.statusLabel = "Siaga";
@@ -5854,90 +6331,10 @@
     entranceMesh.receiveShadow = true;
     scene.add(entranceMesh);
 
-    // Area Parkiran Mobil di depan gerbang (luar grid, 3 slot aspal + garis putih)
+    // Area Parkiran Mobil di depan gerbang (luar grid, 3 -> 6 slot upgradeable)
     const parkingGroup = new THREE.Group();
-    const parkingZ = GRID_SIZE / 2 + 1.55;
-    const parkingW = ECONOMY.parking.slots * 1.25 + 0.65;
-    const parkingD = 1.95;
-
-    const asphaltMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(parkingW, 0.045, parkingD),
-      new THREE.MeshStandardMaterial({ color: 0x3b4047, roughness: 0.92 })
-    );
-    asphaltMesh.position.set(0, 0.004, parkingZ);
-    asphaltMesh.receiveShadow = true;
-    parkingGroup.add(asphaltMesh);
-
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0xf1f5f9 });
-    const slotSpacing = 1.25;
-    const slotCount = ECONOMY.parking.slots;
-    // Garis pembatas putih tiap slot parkir
-    for (let i = 0; i <= slotCount; i++) {
-      const lx = (i - slotCount / 2) * slotSpacing;
-      const divider = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.01, 1.38), lineMat);
-      divider.position.set(lx, 0.032, parkingZ - 0.06);
-      parkingGroup.add(divider);
-    }
-    // Garis depan batas parkir
-    const frontLine = new THREE.Mesh(
-      new THREE.BoxGeometry(slotCount * slotSpacing + 0.055, 0.01, 0.055),
-      lineMat
-    );
-    frontLine.position.set(0, 0.032, parkingZ - 0.74);
-    parkingGroup.add(frontLine);
-
-    // Tiang gerbang kayu + lampu bollard hitam rendah khas Cikole di sisi pintu masuk
-    const gatePostMat = new THREE.MeshStandardMaterial({ color: 0x5c3c26, roughness: 0.9 });
-    const bollardMat = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.55, metalness: 0.35 });
-    const bollardGlowMat = new THREE.MeshStandardMaterial({
-      color: 0xffe8a3,
-      emissive: 0xffcf56,
-      emissiveIntensity: 0.9,
-      roughness: 0.25,
-    });
-    for (const gx of [-1.05, 1.05]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.42, 0.11), gatePostMat);
-      post.position.set(gx, 0.22, GRID_SIZE / 2 + 0.42);
-      post.castShadow = true;
-      parkingGroup.add(post);
-
-      // Lampu bollard hitam rendah di dekat tepi parkiran
-      const bollard = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.24, 0.075), bollardMat);
-      bollard.position.set(gx * 1.48, 0.12, GRID_SIZE / 2 + 0.55);
-      bollard.castShadow = true;
-      parkingGroup.add(bollard);
-
-      const bollardLens = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.08), bollardGlowMat);
-      bollardLens.position.set(gx * 1.48, 0.21, GRID_SIZE / 2 + 0.55);
-      parkingGroup.add(bollardLens);
-    }
-
-    // Plang ikonik "BOBOCABIN CIKOLE" hijau tua berhuruf putih di sisi kanan gerbang
-    const signGroup = new THREE.Group();
-    const signPoleMat = new THREE.MeshStandardMaterial({ color: 0x1c2026, roughness: 0.55, metalness: 0.4 });
-    for (const px of [-0.42, 0.42]) {
-      const sPole = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.68, 0.05), signPoleMat);
-      sPole.position.set(px, 0.34, 0);
-      sPole.castShadow = true;
-      signGroup.add(sPole);
-    }
-    const signBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(1.12, 0.48, 0.06),
-      [
-        signPoleMat,
-        signPoleMat,
-        signPoleMat,
-        signPoleMat,
-        new THREE.MeshStandardMaterial({ map: textures.bobocabinSign, roughness: 0.55 }),
-        new THREE.MeshStandardMaterial({ color: 0x144e32, roughness: 0.65 }),
-      ]
-    );
-    signBoard.position.set(0, 0.64, 0);
-    signBoard.castShadow = true;
-    signGroup.add(signBoard);
-    signGroup.position.set(2.35, 0, GRID_SIZE / 2 + 0.42);
-    parkingGroup.add(signGroup);
-
+    const parkingW = ECONOMY.parking.maxSlots * 1.25 + 0.65;
+    threeState.parkingGroup = parkingGroup;
     scene.add(parkingGroup);
 
     // 2. Grid 10x10 bertekstur tanah jarum pinus & rumput hutan Cikole
@@ -7531,11 +7928,33 @@
     });
   }
 
+  if (upgradeParkingBtn) {
+    upgradeParkingBtn.addEventListener("click", () => {
+      upgradeParkingSlots();
+    });
+  }
+
+  function setExtrasPanelCollapsed(collapsed) {
+    if (!resortExtrasCardEl || !extrasToggleBtn) return;
+    resortExtrasCardEl.classList.toggle("collapsed", collapsed);
+    extrasToggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    extrasToggleBtn.textContent = collapsed ? "+" : "−";
+  }
+
+  if (extrasToggleBtn && resortExtrasCardEl) {
+    extrasToggleBtn.addEventListener("click", () => {
+      setExtrasPanelCollapsed(!resortExtrasCardEl.classList.contains("collapsed"));
+    });
+  }
+
+  state.dailyMissions = generateDailyMissions(1);
   syncEconomyUI();
   initGrid();
   initThreeScene();
+  rebuildParkingLot3D();
   resizeCanvas();
   setStaffPanelCollapsed(window.innerWidth <= 720);
+  setExtrasPanelCollapsed(window.innerWidth <= 720);
   setMapZoom(1);
   if (landingOverlayEl && !landingOverlayEl.classList.contains("is-hidden")) {
     setSpeed(0);
@@ -7543,6 +7962,7 @@
   updateHUD();
   updateStaffPanel();
   updateDailySummaryCard();
+  updateResortExtrasUI();
   updateSaveButtons();
   requestAnimationFrame(gameLoop);
 })();
