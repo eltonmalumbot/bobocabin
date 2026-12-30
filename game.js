@@ -1319,6 +1319,10 @@
       btn.classList.toggle("no-save", !saved);
       btn.title = title;
     }
+    const landingContinueBtn = document.getElementById("landingContinueBtn");
+    if (landingContinueBtn) {
+      landingContinueBtn.classList.toggle("hidden", !saved);
+    }
   }
 
   function saveProgress() {
@@ -5614,18 +5618,47 @@
   // =========================================================================
   // MULAI GAME
   // =========================================================================
+  const landingOverlayEl = document.getElementById("landingOverlay");
+  const landingPlayBtn = document.getElementById("landingPlayBtn");
+  const landingContinueBtn = document.getElementById("landingContinueBtn");
+
+  function enterGameFromLanding() {
+    document.body.classList.remove("in-landing");
+    if (landingOverlayEl) {
+      landingOverlayEl.classList.add("is-hidden");
+    }
+    setSpeed(1);
+    resizeCanvas();
+  }
+
+  if (landingPlayBtn) {
+    landingPlayBtn.addEventListener("click", () => {
+      enterGameFromLanding();
+      showToast(
+        `Selamat datang di Bobocabin Cikole 3D! Capai profit total ${WIN_TOTAL_PROFIT.toLocaleString("id-ID")}.`
+      );
+    });
+  }
+
+  if (landingContinueBtn) {
+    landingContinueBtn.addEventListener("click", () => {
+      loadProgress();
+      enterGameFromLanding();
+    });
+  }
+
   syncEconomyUI();
   initGrid();
   initThreeScene();
   resizeCanvas();
   setStaffPanelCollapsed(window.innerWidth <= 720);
   setMapZoom(1);
+  if (landingOverlayEl && !landingOverlayEl.classList.contains("is-hidden")) {
+    setSpeed(0);
+  }
   updateHUD();
   updateStaffPanel();
   updateDailySummaryCard();
   updateSaveButtons();
-  showToast(
-    `Selamat datang di Bobocabin Cikole 3D! Capai profit total ${WIN_TOTAL_PROFIT.toLocaleString("id-ID")}.`
-  );
   requestAnimationFrame(gameLoop);
 })();

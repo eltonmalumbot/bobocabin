@@ -7,8 +7,69 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2314281d'/%3E%3Crect x='6' y='11' width='20' height='15' rx='2' fill='%237a5236'/%3E%3Crect x='5' y='8' width='22' height='6' rx='1' fill='%232d241e'/%3E%3Crect x='11' y='15' width='10' height='7' rx='1' fill='%23f4c95d'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<body class="in-landing">
   <canvas id="gameCanvas" aria-label="Bobocabin Cikole Management Simulation"></canvas>
+
+  <!-- Landing Screen / Title Overlay sebelum masuk game -->
+  <div class="landing-overlay" id="landingOverlay" role="dialog" aria-modal="true" aria-labelledby="landingTitle">
+    <div class="landing-card">
+      <div class="landing-emblem" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="44" height="44">
+          <rect width="64" height="64" rx="16" fill="#183324" />
+          <polygon points="32,12 10,32 54,32" fill="#3a281d" />
+          <polygon points="32,15 15,31 49,31" fill="#4f3728" />
+          <rect x="16" y="30" width="32" height="22" rx="3" fill="#8b5e3c" />
+          <rect x="24" y="37" width="16" height="10" rx="2" fill="#f4c95d" />
+          <line x1="32" y1="37" x2="32" y2="47" stroke="#5a3b24" stroke-width="2" />
+          <circle cx="14" cy="48" r="5" fill="#1e4d32" />
+          <circle cx="50" cy="48" r="5" fill="#1e4d32" />
+        </svg>
+      </div>
+      <div class="landing-badge">Simulasi Resort 3D</div>
+      <h1 class="landing-title" id="landingTitle">Bobocabin Cikole</h1>
+      <p class="landing-desc">
+        Bangun kabin kayu di tengah hutan pinus, kelola staf dan fasilitas, lalu sambut tamu dari seluruh kota.
+      </p>
+
+      <div class="landing-actions">
+        <button class="landing-btn landing-btn-primary" id="landingPlayBtn" type="button">
+          Mulai Bermain
+        </button>
+        <button class="landing-btn landing-btn-secondary hidden" id="landingContinueBtn" type="button">
+          Lanjutkan Progres
+        </button>
+      </div>
+
+      <div class="landing-divider"><span>atau</span></div>
+
+      <div class="landing-auth">
+        <div id="landingAuthSignedOut" class="landing-auth-out">
+          <button class="google-login-btn landing-google-btn" id="landingGoogleLoginBtn" type="button">
+            <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.45c-.28 1.49-1.12 2.76-2.38 3.6v2.99h3.85c2.25-2.07 3.58-5.13 3.58-8.8z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.85-2.99c-1.07.72-2.44 1.15-4.08 1.15-3.14 0-5.8-2.12-6.75-4.97H1.28v3.12C3.26 21.33 7.31 24 12 24z"/>
+              <path fill="#FBBC05" d="M5.25 14.28c-.24-.72-.38-1.49-.38-2.28s.14-1.56.38-2.28V6.6H1.28C.47 8.21 0 10.05 0 12s.47 3.79 1.28 5.4l3.97-3.12z"/>
+              <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.79l3.44-3.44C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.67 1.28 6.6l3.97 3.12C6.2 6.87 8.86 4.75 12 4.75z"/>
+            </svg>
+            <span>Masuk dengan Gmail</span>
+          </button>
+          <a class="auth-fallback-link hidden" id="landingAuthFallbackLink" href="#" target="_blank" rel="noopener noreferrer">Buka di Browser untuk Login</a>
+        </div>
+        <div id="landingAuthSignedIn" class="landing-auth-in hidden">
+          <img class="auth-avatar hidden" id="landingAuthAvatar" alt="Foto profil" referrerpolicy="no-referrer" />
+          <div class="auth-user-meta">
+            <span class="auth-user-name" id="landingAuthName">Pemain</span>
+            <span class="auth-user-email" id="landingAuthEmail"></span>
+          </div>
+          <button class="auth-logout-btn" id="landingLogoutBtn" type="button">Keluar</button>
+        </div>
+      </div>
+
+      <p class="landing-note">
+        Gratis dimainkan sebagai tamu, atau login Gmail agar progres tersimpan di cloud.
+      </p>
+    </div>
+  </div>
 
   <!-- HUD Pojok Kiri Atas: Saldo, Hari, Profit & Ringkasan Harian -->
   <div class="hud-left-stack">

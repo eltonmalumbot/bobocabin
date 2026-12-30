@@ -76,11 +76,13 @@ function normalizeLocalhostIfNeeded() {
 }
 
 function showFallbackLink(show, message) {
-  const link = document.getElementById(AUTH_FALLBACK_ID);
-  if (!link) return;
-  link.href = getStandaloneUrl().toString();
-  if (message) link.textContent = message;
-  link.classList.toggle("hidden", !show);
+  for (const id of [AUTH_FALLBACK_ID, "landingAuthFallbackLink"]) {
+    const link = document.getElementById(id);
+    if (!link) continue;
+    link.href = getStandaloneUrl().toString();
+    if (message) link.textContent = message;
+    link.classList.toggle("hidden", !show);
+  }
 }
 
 function handleFirestoreError(error, operationType, path) {
@@ -105,19 +107,17 @@ function handleFirestoreError(error, operationType, path) {
   throw new Error(JSON.stringify(errInfo));
 }
 
-function renderAuthUI(user) {
-  const signedOutEl = document.getElementById(AUTH_SIGNED_OUT_ID);
-  const signedInEl = document.getElementById(AUTH_SIGNED_IN_ID);
-  const avatarEl = document.getElementById(AUTH_AVATAR_ID);
-  const nameEl = document.getElementById(AUTH_NAME_ID);
-  const emailEl = document.getElementById(AUTH_EMAIL_ID);
-
+function renderAuthSlot(user, ids) {
+  const signedOutEl = document.getElementById(ids.signedOut);
+  const signedInEl = document.getElementById(ids.signedIn);
+  const avatarEl = document.getElementById(ids.avatar);
+  const nameEl = document.getElementById(ids.name);
+  const emailEl = document.getElementById(ids.email);
   if (!signedOutEl || !signedInEl) return;
 
   if (user) {
     signedOutEl.classList.add("hidden");
     signedInEl.classList.remove("hidden");
-    showFallbackLink(false);
     if (nameEl) nameEl.textContent = user.displayName || "Pemain Google";
     if (emailEl) emailEl.textContent = user.email || "";
     if (avatarEl) {
@@ -131,10 +131,29 @@ function renderAuthUI(user) {
   } else {
     signedOutEl.classList.remove("hidden");
     signedInEl.classList.add("hidden");
-    const inIframe = window.self !== window.top;
-    if (inIframe) {
-      showFallbackLink(true, "Buka di Browser untuk Login");
-    }
+  }
+}
+
+function renderAuthUI(user) {
+  renderAuthSlot(user, {
+    signedOut: AUTH_SIGNED_OUT_ID,
+    signedIn: AUTH_SIGNED_IN_ID,
+    avatar: AUTH_AVATAR_ID,
+    name: AUTH_NAME_ID,
+    email: AUTH_EMAIL_ID,
+  });
+  renderAuthSlot(user, {
+    signedOut: "landingAuthSignedOut",
+    signedIn: "landingAuthSignedIn",
+    avatar: "landingAuthAvatar",
+    name: "landingAuthName",
+    email: "landingAuthEmail",
+  });
+
+  if (user) {
+    showFallbackLink(false);
+  } else if (window.self !== window.top) {
+    showFallbackLink(true, "Buka di Browser untuk Login");
   }
 }
 
@@ -271,17 +290,21 @@ async function loadFromCloud() {
 }
 
 function wireAuthDOM() {
-  const loginBtn = document.getElementById(LOGIN_BTN_ID);
-  const logoutBtn = document.getElementById(LOGOUT_BTN_ID);
-  if (loginBtn) {
-    loginBtn.addEventListener("click", () => {
-      signInWithGoogle();
-    });
+  for (const id of [LOGIN_BTN_ID, "landingGoogleLoginBtn"]) {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.addEventListener("click", () => {
+        signInWithGoogle();
+      });
+    }
   }
-  if (logoutBtn) {
-    logoutBtn.addEventListener("click", () => {
-      signOutGoogle();
-    });
+  for (const id of [LOGOUT_BTN_ID, "landingLogoutBtn"]) {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.addEventListener("click", () => {
+        signOutGoogle();
+      });
+    }
   }
   renderAuthUI(currentUser);
 }
