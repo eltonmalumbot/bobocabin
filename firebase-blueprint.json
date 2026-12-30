@@ -1,0 +1,50 @@
+{
+  "entities": {
+    "GameSave": {
+      "title": "Game Save",
+      "description": "Per-user Bobocabin Cikole cloud save snapshot tied to the authenticated Google account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the save owner.",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "description": "Google account email of the save owner.",
+          "maxLength": 320
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name from Google account.",
+          "maxLength": 120
+        },
+        "saveJson": {
+          "type": "string",
+          "description": "Serialized JSON snapshot of the Bobocabin Cikole game state.",
+          "maxLength": 500000
+        },
+        "day": {
+          "type": "number",
+          "description": "Current in-game day number."
+        },
+        "balance": {
+          "type": "number",
+          "description": "Current in-game resort balance."
+        },
+        "updatedAt": {
+          "type": "timestamp",
+          "description": "Server timestamp of the latest save."
+        }
+      },
+      "required": ["ownerId", "email", "saveJson", "day", "balance", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/saves/{userId}": {
+      "schema": "GameSave",
+      "description": "Private per-user game save document readable and writable only by its authenticated owner."
+    }
+  }
+}

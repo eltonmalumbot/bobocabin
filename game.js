@@ -1435,6 +1435,14 @@
 
       window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
       updateSaveButtons();
+      if (
+        window.BobocabinAuth &&
+        typeof window.BobocabinAuth.getUser === "function" &&
+        window.BobocabinAuth.getUser() &&
+        typeof window.BobocabinAuth.saveCloud === "function"
+      ) {
+        window.BobocabinAuth.saveCloud(payload).catch(() => {});
+      }
       return true;
     } catch {
       // Abaikan jika localStorage tidak tersedia

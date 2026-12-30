@@ -1,0 +1,88 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection saves (ID: userId == request.auth.uid) -> fields:
+//   ownerId: string (required, immutable, == request.auth.uid, size <= 128)
+//   email: string (required, valid email, size <= 320)
+//   displayName: string (optional, size <= 120)
+//   saveJson: string (required, size <= 500000)
+//   day: number (required, 1 <= day <= 100000)
+//   balance: number (required, -10000000 <= balance <= 1000000000)
+//   updatedAt: timestamp (required)
+//
+// Access Matrix:
+// Collection saves ->
+//   get: owner only (isOwner(userId))
+//   list: denied (each user reads their own document directly by UID)
+//   create: owner only with valid schema and ownerId == request.auth.uid
+//   update: owner only with valid schema and immutable ownerId
+//   delete: owner only (isOwner(userId))
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() <= 320
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+
+    function isValidGameSave(data, userId) {
+      return hasRequiredFields(['ownerId', 'email', 'saveJson', 'day', 'balance', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'email', 'displayName', 'saveJson', 'day', 'balance', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId.size() <= 128
+        && isValidEmail(data.email)
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && data.saveJson is string
+        && data.saveJson.size() >= 2
+        && data.saveJson.size() <= 500000
+        && data.day is number
+        && data.day >= 1
+        && data.day <= 100000
+        && data.balance is number
+        && data.balance >= -10000000
+        && data.balance <= 1000000000
+        && data.updatedAt is timestamp;
+    }
+
+    match /saves/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidGameSave(request.resource.data, userId)
+        && request.auth.token.email_verified == true
+        && request.resource.data.email == request.auth.token.email;
+      allow update: if isOwner(userId)
+        && isValidGameSave(request.resource.data, userId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && request.auth.token.email_verified == true
+        && request.resource.data.email == request.auth.token.email;
+      allow delete: if isOwner(userId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

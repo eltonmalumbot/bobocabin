@@ -50,6 +50,28 @@
         <button class="info-save-btn save-primary" id="saveGameBtn" type="button" title="Simpan progres ke localStorage">Save</button>
         <button class="info-save-btn" id="loadInfoBtn" type="button" title="Muat progres terakhir dari localStorage">Load</button>
       </div>
+      <div class="auth-bar" id="authBar" aria-label="Akun Google">
+        <div id="authSignedOut" class="auth-signed-out">
+          <button class="google-login-btn" id="googleLoginBtn" type="button" title="Masuk dengan akun Gmail / Google">
+            <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.45c-.28 1.49-1.12 2.76-2.38 3.6v2.99h3.85c2.25-2.07 3.58-5.13 3.58-8.8z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.85-2.99c-1.07.72-2.44 1.15-4.08 1.15-3.14 0-5.8-2.12-6.75-4.97H1.28v3.12C3.26 21.33 7.31 24 12 24z"/>
+              <path fill="#FBBC05" d="M5.25 14.28c-.24-.72-.38-1.49-.38-2.28s.14-1.56.38-2.28V6.6H1.28C.47 8.21 0 10.05 0 12s.47 3.79 1.28 5.4l3.97-3.12z"/>
+              <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.79l3.44-3.44C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.67 1.28 6.6l3.97 3.12C6.2 6.87 8.86 4.75 12 4.75z"/>
+            </svg>
+            <span>Masuk dengan Gmail</span>
+          </button>
+          <a class="auth-fallback-link hidden" id="authFallbackLink" href="#" target="_blank" rel="noopener noreferrer">Buka di Browser untuk Login</a>
+        </div>
+        <div id="authSignedIn" class="auth-signed-in hidden">
+          <img class="auth-avatar hidden" id="authAvatar" alt="Foto profil" referrerpolicy="no-referrer" />
+          <div class="auth-user-meta">
+            <span class="auth-user-name" id="authUserName">Pemain</span>
+            <span class="auth-user-email" id="authUserEmail"></span>
+          </div>
+          <button class="auth-logout-btn" id="googleLogoutBtn" type="button" title="Keluar dari akun Google">Keluar</button>
+        </div>
+      </div>
     </header>
 
     <section class="daily-summary-card" id="dailySummaryCard" aria-label="Ringkasan Harian">
@@ -336,5 +358,6 @@
       tryLoad(0);
     })();
   </script>
+  <script type="module" src="auth.js"></script>
 </body>
 </html>
