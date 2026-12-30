@@ -622,6 +622,9 @@
   const extrasToggleBtn = document.getElementById("extrasToggleBtn");
   const missionsListEl = document.getElementById("missionsList");
   const reviewsListEl = document.getElementById("reviewsList");
+  const audioToggleBtn = document.getElementById("audioToggleBtn");
+  const photoModeBtn = document.getElementById("photoModeBtn");
+  const exitPhotoModeBtn = document.getElementById("exitPhotoModeBtn");
   const todaySummaryEl = document.getElementById("todaySummary");
   const dayProgressFillEl = document.getElementById("dayProgressFill");
   const tileTooltipEl = document.getElementById("tileTooltip");
@@ -1201,6 +1204,7 @@
     state.balance -= cost;
     state.parkingSlots = Math.min(ECONOMY.parking.maxSlots, (state.parkingSlots || 3) + 1);
     rebuildParkingLot3D();
+    playSfx("upgrade");
     recordMissionProgress("build_or_upgrade", 1);
     showToast(`Parkiran diperluas menjadi ${state.parkingSlots} slot mobil! (-${cost})`);
     updateHUD();
@@ -1330,6 +1334,7 @@
         state.profit += m.reward;
         state.dayIncome += m.reward;
         state.dayProfit += m.reward;
+        playSfx("coin");
         showToast(`🎯 Misi Selesai: ${m.label} (+${m.reward})`);
       }
     }
@@ -1403,6 +1408,177 @@
           })
           .join("");
       }
+    }
+  }
+
+  // =========================================================================
+  // FASE 2: WEB AUDIO AMBIENCE (HUTAN & HUJAN) + SFX + MODE FOTO
+  // =========================================================================
+  const AUDIO_MUTE_KEY = "bobocabin_audio_muted";
+  const audioState = {
+    ctx: null,
+    masterGain: null,
+    breezeGain: null,
+    rainGain: null,
+    muted: (() => {
+      try {
+        return window.localStorage.getItem(AUDIO_MUTE_KEY) === "1";
+      } catch {
+        return false;
+      }
+    })(),
+    initialized: false,
+  };
+
+  function updateAudioButtonUI() {
+    if (!audioToggleBtn) return;
+    audioToggleBtn.textContent = audioState.muted ? "🔇" : "🔊";
+    audioToggleBtn.classList.toggle("muted", audioState.muted);
+    audioToggleBtn.title = audioState.muted
+      ? "Suara dibisukan (klik untuk aktifkan)"
+      : "Suara aktif (klik untuk bisukan)";
+  }
+
+  function ensureAudioContext() {
+    if (audioState.initialized) {
+      if (audioState.ctx && audioState.ctx.state === "suspended" && !audioState.muted) {
+        audioState.ctx.resume().catch(() => {});
+      }
+      return;
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+
+    try {
+      const ctx = new AudioCtx();
+      const masterGain = ctx.createGain();
+      masterGain.gain.value = audioState.muted ? 0 : 0.45;
+      masterGain.connect(ctx.destination);
+
+      // Buffer noise lembut 2 detik untuk suara angin hutan & hujan
+      const bufferSize = ctx.sampleRate * 2;
+      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+      let lastOut = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        data[i] = (lastOut + 0.03 * white) / 1.03;
+        lastOut = data[i];
+        data[i] *= 2.4;
+      }
+
+      // 1. Ambience angin hutan pinus (lowpass lembut)
+      const breezeSrc = ctx.createBufferSource();
+      breezeSrc.buffer = noiseBuffer;
+      breezeSrc.loop = true;
+      const breezeFilter = ctx.createBiquadFilter();
+      breezeFilter.type = "lowpass";
+      breezeFilter.frequency.value = 340;
+      const breezeGain = ctx.createGain();
+      breezeGain.gain.value = 0.12;
+      breezeSrc.connect(breezeFilter).connect(breezeGain).connect(masterGain);
+      breezeSrc.start();
+
+      // 2. Ambience hujan gemericik (bandpass, fade-in saat hujan)
+      const rainSrc = ctx.createBufferSource();
+      rainSrc.buffer = noiseBuffer;
+      rainSrc.loop = true;
+      const rainFilter = ctx.createBiquadFilter();
+      rainFilter.type = "bandpass";
+      rainFilter.frequency.value = 1150;
+      rainFilter.Q.value = 0.7;
+      const rainGain = ctx.createGain();
+      rainGain.gain.value = state.weather === "rain" ? 0.28 : 0.0;
+      rainSrc.connect(rainFilter).connect(rainGain).connect(masterGain);
+      rainSrc.start();
+
+      audioState.ctx = ctx;
+      audioState.masterGain = masterGain;
+      audioState.breezeGain = breezeGain;
+      audioState.rainGain = rainGain;
+      audioState.initialized = true;
+    } catch {
+      // Abaikan jika browser memblokir Web Audio
+    }
+  }
+
+  function updateAudioAmbience() {
+    if (!audioState.initialized || !audioState.ctx) return;
+    const now = audioState.ctx.currentTime;
+    const targetMaster = audioState.muted ? 0 : 0.45;
+    audioState.masterGain.gain.setTargetAtTime(targetMaster, now, 0.18);
+    const targetRain = state.weather === "rain" ? 0.28 : 0.0;
+    audioState.rainGain.gain.setTargetAtTime(targetRain, now, 0.5);
+  }
+
+  function toggleAudioMute() {
+    audioState.muted = !audioState.muted;
+    try {
+      window.localStorage.setItem(AUDIO_MUTE_KEY, audioState.muted ? "1" : "0");
+    } catch {}
+    if (!audioState.muted) {
+      ensureAudioContext();
+    }
+    updateAudioAmbience();
+    updateAudioButtonUI();
+    showToast(audioState.muted ? "🔇 Suara dibisukan" : "🔊 Suara hutan Cikole aktif");
+  }
+
+  function playSfx(kind) {
+    if (audioState.muted) return;
+    if (!audioState.initialized) return;
+    const ctx = audioState.ctx;
+    if (!ctx || ctx.state !== "running") return;
+
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain).connect(audioState.masterGain);
+
+      if (kind === "coin") {
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(784, now);
+        osc.frequency.exponentialRampToValueAtTime(1175, now + 0.09);
+        gain.gain.setValueAtTime(0.16, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.start(now);
+        osc.stop(now + 0.24);
+      } else if (kind === "build") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(220, now);
+        osc.frequency.exponentialRampToValueAtTime(140, now + 0.08);
+        gain.gain.setValueAtTime(0.2, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        osc.start(now);
+        osc.stop(now + 0.12);
+      } else if (kind === "upgrade") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(523, now);
+        osc.frequency.setValueAtTime(659, now + 0.07);
+        osc.frequency.setValueAtTime(784, now + 0.14);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+        osc.start(now);
+        osc.stop(now + 0.32);
+      } else if (kind === "error") {
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.linearRampToValueAtTime(145, now + 0.12);
+        gain.gain.setValueAtTime(0.09, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.start(now);
+        osc.stop(now + 0.15);
+      }
+    } catch {}
+  }
+
+  function setPhotoMode(enabled) {
+    const isOn = Boolean(enabled);
+    document.body.classList.toggle("photo-mode", isOn);
+    if (isOn) {
+      closeBuildConfirm();
+      if (tileTooltipEl) tileTooltipEl.classList.add("hidden");
     }
   }
 
@@ -2807,6 +2983,7 @@
     showToast(
       `Kabin di-upgrade ke ${nextTier.label}! (+${nextTier.incomePerHour}/jam · +${nextTier.guestPayment}/tamu)`
     );
+    playSfx("upgrade");
     recordMissionProgress("build_or_upgrade", 1);
     updateHUD();
     saveProgress();
@@ -2865,6 +3042,7 @@
 
     const pos = tileToPixelCenter(r, c);
     addFloatingText(pos.x, pos.y - 6, `-${def.cost}`, "#f5cba7");
+    playSfx("build");
     if (!def.isPlant) {
       recordMissionProgress("build_or_upgrade", 1);
     }
@@ -3013,6 +3191,7 @@
     updateHireButtonsState();
     updateResortAlerts();
     updateResortExtrasUI();
+    updateAudioAmbience();
     if (state.pendingAction) {
       updateBuildConfirmUI();
     }
@@ -3315,6 +3494,7 @@
           state.dayProfit += totalPayment;
 
           computeGuestReviewForCheckout(cell, cabinR, cabinC, hadFoodServed);
+          playSfx("coin");
           recordMissionProgress("serve_guests", 1);
           recordMissionProgress("earn_income", totalPayment);
 
@@ -4288,6 +4468,7 @@
 
     let porchLampMat = null;
     let porchLight = null;
+    const steamPuffs = [];
     let badgeX = 0.28;
     let badgeY = 0.8;
     let roofTopY = 0.8;
@@ -4779,6 +4960,26 @@
         tubWater.position.set(0.44, 0.246, 0.14);
         group.add(tubWater);
 
+        // Uap air hangat mengepul pelan di atas Hot Tub
+        const steamGeo = new THREE.SphereGeometry(0.045, 7, 6);
+        for (let sp = 0; sp < 3; sp++) {
+          const steamMat = new THREE.MeshBasicMaterial({
+            color: 0xe6f6ff,
+            transparent: true,
+            opacity: 0.35,
+            depthWrite: false,
+          });
+          const puff = new THREE.Mesh(steamGeo, steamMat);
+          puff.position.set(0.44 + (sp - 1) * 0.06, 0.3 + sp * 0.07, 0.14 + (sp % 2 === 0 ? -0.03 : 0.03));
+          puff.userData = {
+            baseX: 0.44 + (sp - 1) * 0.055,
+            baseZ: 0.14 + (sp % 2 === 0 ? -0.03 : 0.03),
+            phase: sp * 0.333,
+          };
+          group.add(puff);
+          steamPuffs.push(puff);
+        }
+
         // Payung teras gelap di samping hot tub
         const umbPole = new THREE.Mesh(
           new THREE.CylinderGeometry(0.012, 0.014, 0.56, 6),
@@ -4982,6 +5183,7 @@
       barBg,
       barFill,
       barFillMat,
+      steamPuffs,
     };
 
     return group;
@@ -6533,6 +6735,41 @@
     rainLines.visible = state.weather === "rain";
     scene.add(rainLines);
 
+    // Kunang-kunang (fireflies) lembut di sekitar hutan pinus pada malam cerah
+    const fireflyCount = 42;
+    const fireflyData = [];
+    const fireflyPositions = new Float32Array(fireflyCount * 3);
+    for (let i = 0; i < fireflyCount; i++) {
+      const angle = (i / fireflyCount) * Math.PI * 2 + rand() * 0.4;
+      const radius = 3.2 + rand() * 7.8;
+      const fx = Math.cos(angle) * radius;
+      const fz = Math.sin(angle) * radius;
+      const fy = 0.45 + rand() * 1.45;
+      fireflyData.push({
+        baseX: fx,
+        baseY: fy,
+        baseZ: fz,
+        phase: rand() * Math.PI * 2,
+        speed: 0.7 + rand() * 0.9,
+      });
+      fireflyPositions[i * 3] = fx;
+      fireflyPositions[i * 3 + 1] = fy;
+      fireflyPositions[i * 3 + 2] = fz;
+    }
+    const fireflyGeo = new THREE.BufferGeometry();
+    fireflyGeo.setAttribute("position", new THREE.BufferAttribute(fireflyPositions, 3));
+    const fireflyMat = new THREE.PointsMaterial({
+      color: 0xeaff7a,
+      size: 0.16,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const fireflyPoints = new THREE.Points(fireflyGeo, fireflyMat);
+    fireflyPoints.visible = false;
+    scene.add(fireflyPoints);
+
     // Inisialisasi cache mesh bangunan 10x10
     const buildingMeshes = [];
     for (let r = 0; r < GRID_SIZE; r++) {
@@ -6557,6 +6794,9 @@
     threeState.hoverAlpha = 0;
     threeState.rainLines = rainLines;
     threeState.rainDrops = rainDrops;
+    threeState.fireflyPoints = fireflyPoints;
+    threeState.fireflyMat = fireflyMat;
+    threeState.fireflyData = fireflyData;
     threeState.gridTileMeshes = gridTileMeshes;
     threeState.pathsGroup = pathsGroup;
     threeState.buildingsGroup = buildingsGroup;
@@ -6664,6 +6904,21 @@
               ud.foodBadge.position.y =
                 ud.foodBadgeBaseY + Math.sin(state.elapsedTime * 4.2 + r + c) * 0.045;
               ud.foodBadge.rotation.y = state.elapsedTime * 1.4;
+            }
+          }
+
+          if (ud.steamPuffs && ud.steamPuffs.length > 0) {
+            const steamTime = performance.now() * 0.00045;
+            for (const puff of ud.steamPuffs) {
+              const p = (steamTime + puff.userData.phase + (r + c) * 0.13) % 1;
+              puff.position.set(
+                puff.userData.baseX + Math.sin(p * Math.PI * 2 + r) * 0.03,
+                0.26 + p * 0.34,
+                puff.userData.baseZ + Math.cos(p * Math.PI * 2 + c) * 0.025
+              );
+              const sc = 0.65 + p * 0.85;
+              puff.scale.set(sc, sc * 0.9, sc);
+              puff.material.opacity = Math.sin(p * Math.PI) * (0.32 + nightFactor * 0.16);
             }
           }
 
@@ -7296,6 +7551,32 @@
     }
   }
 
+  function updateFireflies3D(nightFactor) {
+    if (!threeState.fireflyPoints || !threeState.fireflyMat || !threeState.fireflyData) return;
+    const isClearNight = nightFactor > 0.25 && state.weather !== "rain";
+    if (!isClearNight) {
+      threeState.fireflyPoints.visible = false;
+      return;
+    }
+
+    threeState.fireflyPoints.visible = true;
+    const t = performance.now() * 0.001;
+    const nightStrength = Math.min(1, (nightFactor - 0.25) / 0.45);
+    threeState.fireflyMat.opacity = nightStrength * (0.62 + 0.3 * Math.sin(t * 2.4));
+
+    const posAttr = threeState.fireflyPoints.geometry.getAttribute("position");
+    const arr = posAttr.array;
+    const data = threeState.fireflyData;
+    for (let i = 0; i < data.length; i++) {
+      const f = data[i];
+      const p = t * f.speed + f.phase;
+      arr[i * 3] = f.baseX + Math.sin(p * 0.9) * 0.45;
+      arr[i * 3 + 1] = f.baseY + Math.sin(p * 1.6) * 0.25;
+      arr[i * 3 + 2] = f.baseZ + Math.cos(p * 0.8) * 0.45;
+    }
+    posAttr.needsUpdate = true;
+  }
+
   function draw(dt) {
     if (!threeState.initialized) return;
 
@@ -7347,6 +7628,7 @@
     syncCars3D(dt, nightFactor);
     updateHoverMesh3D();
     updateWind3D();
+    updateFireflies3D(nightFactor);
     updateRain3D(dt);
     updateFloatingTextDOM();
 
@@ -7823,14 +8105,42 @@
     restartGame();
   });
 
+  if (audioToggleBtn) {
+    audioToggleBtn.addEventListener("click", () => toggleAudioMute());
+  }
+
+  if (photoModeBtn) {
+    photoModeBtn.addEventListener("click", () => setPhotoMode(true));
+  }
+
+  if (exitPhotoModeBtn) {
+    exitPhotoModeBtn.addEventListener("click", () => setPhotoMode(false));
+  }
+
+  // Aktifkan Web Audio pada interaksi pertama pemain agar patuh aturan autoplay browser
+  const unlockAudioOnce = () => {
+    if (!audioState.muted) {
+      ensureAudioContext();
+      updateAudioAmbience();
+    }
+    window.removeEventListener("pointerdown", unlockAudioOnce);
+  };
+  window.addEventListener("pointerdown", unlockAudioOnce, { passive: true });
+  updateAudioButtonUI();
+
   window.addEventListener("keydown", (e) => {
     if (e.key === "1") selectTool("bobocabin");
     else if (e.key === "2") selectTool("campfire");
     else if (e.key === "3") selectTool("bbq");
     else if (e.key === "4") selectTool("path");
     else if (e.key === "5" || e.key === "Backspace") selectTool("demolish");
+    else if (e.key === "p" || e.key === "P") {
+      setPhotoMode(!document.body.classList.contains("photo-mode"));
+    }
     else if (e.key === "Escape") {
-      if (state.pendingAction) {
+      if (document.body.classList.contains("photo-mode")) {
+        setPhotoMode(false);
+      } else if (state.pendingAction) {
         closeBuildConfirm();
       } else if (isPlantType(state.selectedTool)) {
         selectTool(null);

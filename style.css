@@ -2257,3 +2257,58 @@ body.in-landing .tile-tooltip {
   color: var(--muted-sage);
   opacity: 0.8;
 }
+
+/* =========================================================================
+   FASE 2: AUDIO TOGGLE & MODE FOTO (SEMBUNYIKAN HUD)
+   ========================================================================= */
+.icon-util-btn {
+  min-width: 40px;
+  padding: 6px 10px !important;
+  flex: 0 0 auto !important;
+  font-size: 0.92rem;
+}
+
+.icon-util-btn.muted {
+  opacity: 0.52;
+}
+
+.exit-photo-btn {
+  position: fixed;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  z-index: 45;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 201, 93, 0.45);
+  background: rgba(16, 30, 22, 0.86);
+  color: #f4c95d;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-panel);
+}
+
+.exit-photo-btn:hover {
+  background: rgba(24, 46, 34, 0.95);
+}
+
+body.photo-mode .hud-left-stack,
+body.photo-mode .hud-right-stack,
+body.photo-mode .build-toolbar,
+body.photo-mode .zoom-controls,
+body.photo-mode .resort-alert-banner,
+body.photo-mode .toast-container,
+body.photo-mode .tile-tooltip,
+body.photo-mode .build-confirm-layer {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+body.photo-mode .exit-photo-btn {
+  display: inline-flex;
+}

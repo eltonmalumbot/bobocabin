@@ -195,9 +195,11 @@
       <button class="action-btn" id="nextDayBtn" title="Langsung selesaikan hari ini">Hari Berikutnya ⏭</button>
     </div>
 
-    <div class="save-controls" aria-label="Simpan dan Muat Progres">
+    <div class="save-controls" aria-label="Simpan, Audio, dan Mode Foto">
       <button class="save-btn" id="newGameBtn" title="Mulai permainan baru dari awal">New Game</button>
       <button class="save-btn" id="loadGameBtn" title="Muat progres terakhir dari localStorage">Load</button>
+      <button class="save-btn icon-util-btn" id="audioToggleBtn" type="button" title="Suara Ambience & Efek (Aktif / Bisukan)" aria-label="Suara Ambience">🔊</button>
+      <button class="save-btn icon-util-btn" id="photoModeBtn" type="button" title="Mode Foto: sembunyikan HUD sementara (Tombol P)" aria-label="Mode Foto">📷</button>
     </div>
 
     <section class="staff-panel" id="staffPanel" aria-label="Staf Resort">
@@ -249,6 +251,9 @@
       </ul>
     </section>
   </aside>
+
+  <!-- Tombol Keluar Mode Foto (hanya tampil saat Mode Foto aktif) -->
+  <button class="exit-photo-btn" id="exitPhotoModeBtn" type="button" title="Keluar dari Mode Foto (Esc / P)">✕ Keluar Mode Foto</button>
 
   <!-- Kontrol Zoom Peta 3D -->
   <div class="zoom-controls" aria-label="Kontrol Zoom Peta">
