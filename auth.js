@@ -7,9 +7,15 @@ import {
   signOut as firebaseSignOut,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
+  collection,
+  deleteDoc,
   doc,
   getDoc,
+  getDocs,
   getFirestore,
+  limit,
+  orderBy,
+  query,
   serverTimestamp,
   setDoc,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
@@ -39,10 +45,31 @@ const POPUP_FALLBACK_CODES = new Set([
   "auth/unauthorized-domain",
 ]);
 
+const FRIEND_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
 let auth = null;
 let db = null;
 let currentUser = null;
 let initPromise = null;
+
+function getFriendCodeForUid(uid) {
+  if (!uid) return "";
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < uid.length; i++) {
+    const ch = uid.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 = Math.imul(h2 ^ ch, 0x85ebca6b);
+  }
+  let code = "";
+  let seed = ((h1 >>> 0) ^ (h2 >>> 0)) >>> 0;
+  for (let i = 0; i < 6; i++) {
+    code += FRIEND_CODE_ALPHABET[seed % FRIEND_CODE_ALPHABET.length];
+    seed = Math.imul(seed ^ (i * 0x45d9f3b), 0x27d4eb2d) >>> 0;
+  }
+  return `BC-${code}`;
+}
 
 function showAuthToast(message, isError = false) {
   const container = document.getElementById("toastContainer");
@@ -134,6 +161,17 @@ function renderAuthSlot(user, ids) {
   }
 }
 
+function notifyAuthChanged(user) {
+  window.dispatchEvent(
+    new CustomEvent("bobocabin:auth-changed", {
+      detail: {
+        user: user || null,
+        friendCode: user ? getFriendCodeForUid(user.uid) : "",
+      },
+    })
+  );
+}
+
 function renderAuthUI(user) {
   renderAuthSlot(user, {
     signedOut: AUTH_SIGNED_OUT_ID,
@@ -155,6 +193,7 @@ function renderAuthUI(user) {
   } else if (window.self !== window.top) {
     showFallbackLink(true, "Buka di Browser untuk Login");
   }
+  notifyAuthChanged(user);
 }
 
 async function initFirebase() {
@@ -231,6 +270,71 @@ async function signOutGoogle() {
   }
 }
 
+function buildCompactPublicGrid(grid) {
+  if (!Array.isArray(grid)) return [];
+  return grid.map((row) =>
+    Array.isArray(row)
+      ? row.map((cell) => {
+          if (!cell || !cell.type) return null;
+          const out = { type: cell.type };
+          if (cell.cabinType) out.cabinType = cell.cabinType;
+          if (cell.status) out.status = cell.status;
+          if (cell.isBroken) out.isBroken = true;
+          if (typeof cell.health === "number") out.health = cell.health;
+          if (cell.plantStatus) out.plantStatus = cell.plantStatus;
+          return out;
+        })
+      : []
+  );
+}
+
+async function publishPublicResort(payload) {
+  await initFirebase();
+  if (!auth || !db || !auth.currentUser || !payload) return false;
+
+  const user = auth.currentUser;
+  const friendCode = getFriendCodeForUid(user.uid);
+  const displayName = (user.displayName || "Pengelola Bobocabin").trim().slice(0, 80) || "Pengelola Bobocabin";
+  const compactGrid = buildCompactPublicGrid(payload.grid);
+  const gridJson = JSON.stringify(compactGrid);
+  if (gridJson.length > 200000) return false;
+
+  const publicDoc = {
+    ownerId: user.uid,
+    displayName,
+    friendCode,
+    day: Math.max(1, Math.min(100000, Math.round(Number(payload.day) || 1))),
+    profit: Math.max(-100000000, Math.min(10000000000, Math.round(Number(payload.profit) || 0))),
+    balance: Math.max(-10000000, Math.min(1000000000, Math.round(Number(payload.balance) || 0))),
+    rating: Math.max(1, Math.min(5, Number((Number(payload.rating) || 4.2).toFixed(2)))),
+    parkingSlots: Math.max(3, Math.min(6, Math.round(Number(payload.parkingSlots) || 3))),
+    weather: payload.weather === "rain" ? "rain" : "sunny",
+    gridJson,
+    updatedAt: serverTimestamp(),
+  };
+  if (user.photoURL && user.photoURL.length <= 500) {
+    publicDoc.photoURL = user.photoURL;
+  }
+
+  const codeDoc = {
+    ownerId: user.uid,
+    displayName,
+    friendCode,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await Promise.all([
+      setDoc(doc(db, "publicResorts", user.uid), publicDoc),
+      setDoc(doc(db, "friendCodes", friendCode), codeDoc),
+    ]);
+    return true;
+  } catch (err) {
+    console.warn("Gagal publikasikan profil resort:", err);
+    return false;
+  }
+}
+
 async function saveToCloud(payload) {
   await initFirebase();
   if (!auth || !db || !payload) return false;
@@ -256,6 +360,7 @@ async function saveToCloud(payload) {
 
   try {
     await setDoc(doc(db, "saves", user.uid), docData);
+    await publishPublicResort(payload);
     return true;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -289,6 +394,138 @@ async function loadFromCloud() {
   }
 }
 
+async function fetchLeaderboard(maxItems = 20) {
+  await initFirebase();
+  if (!db) return [];
+  try {
+    const q = query(
+      collection(db, "publicResorts"),
+      orderBy("profit", "desc"),
+      limit(Math.max(1, Math.min(50, maxItems)))
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  } catch (err) {
+    console.warn("Gagal memuat leaderboard:", err);
+    return [];
+  }
+}
+
+async function addFriendByCode(rawCode) {
+  await initFirebase();
+  if (!auth || !db || !auth.currentUser) {
+    return { ok: false, message: "Login Gmail dulu untuk menambah teman." };
+  }
+  const code = String(rawCode || "").trim().toUpperCase();
+  if (!/^BC-[A-Z0-9]{4,9}$/.test(code)) {
+    return { ok: false, message: "Format kode teman tidak valid (contoh: BC-7X9K2M)." };
+  }
+  const myCode = getFriendCodeForUid(auth.currentUser.uid);
+  if (code === myCode) {
+    return { ok: false, message: "Itu adalah kode teman milikmu sendiri!" };
+  }
+
+  try {
+    const codeSnap = await getDoc(doc(db, "friendCodes", code));
+    if (!codeSnap.exists()) {
+      return {
+        ok: false,
+        message: "Kode teman tidak ditemukan. Pastikan teman sudah login & klik Save minimal sekali.",
+      };
+    }
+    const target = codeSnap.data();
+    const friendUid = target.ownerId;
+    if (!friendUid || friendUid === auth.currentUser.uid) {
+      return { ok: false, message: "Tidak bisa menambahkan akun sendiri." };
+    }
+
+    const displayName = (target.displayName || "Pengelola Bobocabin").slice(0, 80);
+    await setDoc(doc(db, "users", auth.currentUser.uid, "friends", friendUid), {
+      friendUid,
+      friendCode: code,
+      displayName,
+      addedAt: serverTimestamp(),
+    });
+    return { ok: true, message: `${displayName} berhasil ditambahkan sebagai teman!` };
+  } catch (err) {
+    console.error("Add friend error:", err);
+    return { ok: false, message: "Gagal menambahkan teman. Coba lagi." };
+  }
+}
+
+async function fetchFriends() {
+  await initFirebase();
+  if (!auth || !db || !auth.currentUser) return [];
+  try {
+    const snap = await getDocs(collection(db, "users", auth.currentUser.uid, "friends"));
+    const baseList = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const enriched = await Promise.all(
+      baseList.map(async (f) => {
+        try {
+          const rSnap = await getDoc(doc(db, "publicResorts", f.friendUid));
+          if (rSnap.exists()) {
+            const rd = rSnap.data();
+            return {
+              ...f,
+              displayName: rd.displayName || f.displayName,
+              day: rd.day || 1,
+              profit: rd.profit || 0,
+              rating: rd.rating || 4.2,
+              hasResort: true,
+            };
+          }
+        } catch {
+          // Abaikan jika gagal enrich satu teman
+        }
+        return { ...f, hasResort: false };
+      })
+    );
+    return enriched;
+  } catch (err) {
+    console.warn("Gagal memuat daftar teman:", err);
+    return [];
+  }
+}
+
+async function removeFriend(friendUid) {
+  await initFirebase();
+  if (!auth || !db || !auth.currentUser || !friendUid) return false;
+  try {
+    await deleteDoc(doc(db, "users", auth.currentUser.uid, "friends", friendUid));
+    return true;
+  } catch (err) {
+    console.error("Remove friend error:", err);
+    return false;
+  }
+}
+
+async function fetchFriendResort(friendUid) {
+  await initFirebase();
+  if (!db || !friendUid) return null;
+  try {
+    const snap = await getDoc(doc(db, "publicResorts", friendUid));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    const grid = typeof data.gridJson === "string" ? JSON.parse(data.gridJson) : null;
+    if (!Array.isArray(grid)) return null;
+    return {
+      ownerId: data.ownerId || friendUid,
+      displayName: data.displayName || "Pemain",
+      friendCode: data.friendCode || "",
+      day: data.day || 1,
+      profit: data.profit || 0,
+      balance: data.balance || 0,
+      rating: data.rating || 4.2,
+      parkingSlots: data.parkingSlots || 3,
+      weather: data.weather === "rain" ? "rain" : "sunny",
+      grid,
+    };
+  } catch (err) {
+    console.error("Fetch friend resort error:", err);
+    return null;
+  }
+}
+
 function wireAuthDOM() {
   for (const id of [LOGIN_BTN_ID, "landingGoogleLoginBtn"]) {
     const btn = document.getElementById(id);
@@ -311,10 +548,17 @@ function wireAuthDOM() {
 
 window.BobocabinAuth = {
   getUser: () => currentUser,
+  getFriendCode: () => (currentUser ? getFriendCodeForUid(currentUser.uid) : ""),
   signIn: signInWithGoogle,
   signOut: signOutGoogle,
   saveCloud: saveToCloud,
   loadCloud: loadFromCloud,
+  publishResort: publishPublicResort,
+  fetchLeaderboard,
+  addFriendByCode,
+  fetchFriends,
+  removeFriend,
+  fetchFriendResort,
 };
 
 wireAuthDOM();

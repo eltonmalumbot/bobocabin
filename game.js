@@ -618,10 +618,32 @@
   const ratingEl = document.getElementById("ratingValue");
   const eventBadgeEl = document.getElementById("eventBadge");
   const upgradeParkingBtn = document.getElementById("upgradeParkingBtn");
-  const resortExtrasCardEl = document.getElementById("resortExtrasCard");
-  const extrasToggleBtn = document.getElementById("extrasToggleBtn");
+  const openMissionsBtn = document.getElementById("openMissionsBtn");
+  const missionsBtnBadgeEl = document.getElementById("missionsBtnBadge");
+  const missionsReviewsModalEl = document.getElementById("missionsReviewsModal");
+  const closeMissionsModalBtn = document.getElementById("closeMissionsModalBtn");
+  const missionsModalRatingEl = document.getElementById("missionsModalRating");
   const missionsListEl = document.getElementById("missionsList");
   const reviewsListEl = document.getElementById("reviewsList");
+  const openSocialBtn = document.getElementById("openSocialBtn");
+  const socialModalEl = document.getElementById("socialModal");
+  const closeSocialModalBtn = document.getElementById("closeSocialModalBtn");
+  const socialAuthHintEl = document.getElementById("socialAuthHint");
+  const leaderboardListEl = document.getElementById("leaderboardList");
+  const refreshLeaderboardBtn = document.getElementById("refreshLeaderboardBtn");
+  const myFriendCodeValueEl = document.getElementById("myFriendCodeValue");
+  const copyFriendCodeBtn = document.getElementById("copyFriendCodeBtn");
+  const addFriendFormEl = document.getElementById("addFriendForm");
+  const addFriendInputEl = document.getElementById("addFriendInput");
+  const friendsListEl = document.getElementById("friendsList");
+  const cloudStatusTitleEl = document.getElementById("cloudStatusTitle");
+  const cloudStatusDescEl = document.getElementById("cloudStatusDesc");
+  const cloudSyncNowBtn = document.getElementById("cloudSyncNowBtn");
+  const cloudRestoreBtn = document.getElementById("cloudRestoreBtn");
+  const visitModeBannerEl = document.getElementById("visitModeBanner");
+  const visitModeTitleEl = document.getElementById("visitModeTitle");
+  const visitModeMetaEl = document.getElementById("visitModeMeta");
+  const exitVisitBtn = document.getElementById("exitVisitBtn");
   const audioToggleBtn = document.getElementById("audioToggleBtn");
   const photoModeBtn = document.getElementById("photoModeBtn");
   const exitPhotoModeBtn = document.getElementById("exitPhotoModeBtn");
@@ -1191,6 +1213,7 @@
   }
 
   function upgradeParkingSlots() {
+    if (state.isVisiting) return;
     if (state.gameStatus !== "playing") return;
     const cost = getParkingUpgradeCost();
     if (cost === null) {
@@ -1376,6 +1399,17 @@
       }
     }
 
+    if (missionsBtnBadgeEl) {
+      const missions = state.dailyMissions || [];
+      const doneCount = missions.filter((m) => m.done).length;
+      missionsBtnBadgeEl.textContent = `${doneCount}/${missions.length}`;
+    }
+
+    if (missionsModalRatingEl) {
+      const avg = (state.rating || 4.2).toFixed(1);
+      missionsModalRatingEl.textContent = `Rating Resort: ★ ${avg} · Hari ${state.day}`;
+    }
+
     if (missionsListEl) {
       const missions = state.dailyMissions || [];
       if (missions.length === 0) {
@@ -1394,9 +1428,9 @@
     }
 
     if (reviewsListEl) {
-      const revs = (state.reviews || []).slice(0, 3);
+      const revs = (state.reviews || []).slice(0, 6);
       if (revs.length === 0) {
-        reviewsListEl.innerHTML = '<li class="extras-empty">Belum ada ulasan tamu.</li>';
+        reviewsListEl.innerHTML = '<li class="extras-empty">Belum ada ulasan tamu. Tunggu tamu selesai menginap!</li>';
       } else {
         reviewsListEl.innerHTML = revs
           .map((rv) => {
@@ -1977,6 +2011,7 @@
   }
 
   function hireStaff(roleId = "housekeeping") {
+    if (state.isVisiting) return;
     if (state.gameStatus !== "playing") return;
     const roleDef = STAFF_ROLES[roleId];
     if (!roleDef) return;
@@ -2236,125 +2271,129 @@
     }
   }
 
-  function saveProgress() {
-    try {
-      const serializedGrid = [];
-      for (let r = 0; r < GRID_SIZE; r++) {
-        const row = [];
-        for (let c = 0; c < GRID_SIZE; c++) {
-          const cell = state.grid[r][c];
-          row.push(
-            cell
-              ? {
-                  type: cell.type,
-                  cabinType:
-                    (cell.cabin && cell.cabin.type) ||
-                    cell.cabinType ||
-                    (cell.type === "deluxe" ? "deluxe" : "standard"),
-                  cabin:
-                    cell.type === "bobocabin" || cell.type === "standard" || cell.type === "deluxe"
-                      ? {
-                          type:
-                            (cell.cabin && cell.cabin.type) ||
-                            cell.cabinType ||
-                            (cell.type === "deluxe" ? "deluxe" : "standard"),
-                        }
+  function buildSavePayload() {
+    const serializedGrid = [];
+    for (let r = 0; r < GRID_SIZE; r++) {
+      const row = [];
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const cell = state.grid[r][c];
+        row.push(
+          cell
+            ? {
+                type: cell.type,
+                cabinType:
+                  (cell.cabin && cell.cabin.type) ||
+                  cell.cabinType ||
+                  (cell.type === "deluxe" ? "deluxe" : "standard"),
+                cabin:
+                  cell.type === "bobocabin" || cell.type === "standard" || cell.type === "deluxe"
+                    ? {
+                        type:
+                          (cell.cabin && cell.cabin.type) ||
+                          cell.cabinType ||
+                          (cell.type === "deluxe" ? "deluxe" : "standard"),
+                      }
+                    : null,
+                status: cell.status,
+                isBroken: Boolean(cell.isBroken),
+                useCount: cell.useCount || 0,
+                reservedBy: cell.reservedBy ?? null,
+                assignedStaffId: cell.assignedStaffId ?? null,
+                assignedServiceStaffId: cell.assignedServiceStaffId ?? null,
+                assignedTechId: cell.assignedTechId ?? null,
+                assignedGardenerId: cell.assignedGardenerId ?? null,
+                roomServiceDelivered: Boolean(cell.roomServiceDelivered),
+                foodPending: Boolean(cell.foodPending),
+                foodServed: Boolean(cell.foodServed),
+                health:
+                  typeof cell.health === "number"
+                    ? cell.health
+                    : isPlantType(cell.type)
+                      ? ECONOMY.plant.maxHealth
                       : null,
-                  status: cell.status,
-                  isBroken: Boolean(cell.isBroken),
-                  useCount: cell.useCount || 0,
-                  reservedBy: cell.reservedBy ?? null,
-                  assignedStaffId: cell.assignedStaffId ?? null,
-                  assignedServiceStaffId: cell.assignedServiceStaffId ?? null,
-                  assignedTechId: cell.assignedTechId ?? null,
-                  assignedGardenerId: cell.assignedGardenerId ?? null,
-                  roomServiceDelivered: Boolean(cell.roomServiceDelivered),
-                  foodPending: Boolean(cell.foodPending),
-                  foodServed: Boolean(cell.foodServed),
-                  health:
-                    typeof cell.health === "number"
-                      ? cell.health
-                      : isPlantType(cell.type)
-                        ? ECONOMY.plant.maxHealth
-                        : null,
-                  plantStatus: isPlantType(cell.type) ? getPlantHealthStatus(cell) : null,
-                  stayProgress: cell.stayProgress || 0,
-                  cleanProgress: cell.cleanProgress || 0,
-                  repairProgress: cell.repairProgress || 0,
-                }
-              : null
-          );
-        }
-        serializedGrid.push(row);
+                plantStatus: isPlantType(cell.type) ? getPlantHealthStatus(cell) : null,
+                stayProgress: cell.stayProgress || 0,
+                cleanProgress: cell.cleanProgress || 0,
+                repairProgress: cell.repairProgress || 0,
+              }
+            : null
+        );
       }
+      serializedGrid.push(row);
+    }
 
-      const payload = {
-        version: 1,
-        savedAt: Date.now(),
-        balance: state.balance,
-        day: state.day,
-        dayProgress: state.dayProgress,
-        weather: state.weather,
-        dailyEvent: state.dailyEvent || "normal",
-        parkingSlots: state.parkingSlots || ECONOMY.parking.slots,
-        rating: typeof state.rating === "number" ? state.rating : 4.2,
-        ratingCount: typeof state.ratingCount === "number" ? state.ratingCount : 3,
-        reviews: Array.isArray(state.reviews) ? state.reviews.slice(0, 6) : [],
-        dailyMissions: Array.isArray(state.dailyMissions) ? state.dailyMissions : [],
-        profit: state.profit,
-        dayIncome: state.dayIncome,
-        dayProfit: state.dayProfit,
-        gameStatus: state.gameStatus,
-        goalReached: Boolean(state.goalReached),
-        lastDaySummary: state.lastDaySummary,
-        guestSpawnTimer: state.guestSpawnTimer,
-        nextGuestId: state.nextGuestId,
-        nextStaffId: state.nextStaffId,
-        roleCounters: { ...state.roleCounters },
-        grid: serializedGrid,
-        staff: state.staff.map((s) => ({
-          id: s.id,
-          role: s.role,
-          roleLabel: s.roleLabel,
-          name: s.name,
-          wage: s.wage,
-          color: s.color,
-          speed: s.speed,
-          state: s.state,
-          statusLabel: s.statusLabel,
-          cabin: s.cabin ? { r: s.cabin.r, c: s.cabin.c } : null,
-          workTimer: s.workTimer,
-          workDuration: s.workDuration,
-          idleCooldown: s.idleCooldown,
-          x: s.x,
-          y: s.y,
-          targetX: s.targetX,
-          targetY: s.targetY,
-        })),
-        guests: state.guests.map((g) => ({
-          id: g.id,
-          state: g.state,
-          cabin: g.cabin ? { r: g.cabin.r, c: g.cabin.c } : null,
-          parkingSlot: g.parkingSlot ?? null,
-          parkingProgress: g.parkingProgress || 0,
-          parkTimer: g.parkTimer || 0,
-          parkingWaitTimer: g.parkingWaitTimer || 0,
-          carFromX: g.carFromX,
-          carFromZ: g.carFromZ,
-          carColor: g.carColor,
-          stayDuration: g.stayDuration,
-          stayTimer: g.stayTimer,
-          waitTimer: g.waitTimer,
-          paid: Boolean(g.paid),
-          color: g.color,
-          speed: g.speed,
-          x: g.x,
-          y: g.y,
-          targetX: g.targetX,
-          targetY: g.targetY,
-        })),
-      };
+    return {
+      version: 1,
+      savedAt: Date.now(),
+      balance: state.balance,
+      day: state.day,
+      dayProgress: state.dayProgress,
+      weather: state.weather,
+      dailyEvent: state.dailyEvent || "normal",
+      parkingSlots: state.parkingSlots || ECONOMY.parking.slots,
+      rating: typeof state.rating === "number" ? state.rating : 4.2,
+      ratingCount: typeof state.ratingCount === "number" ? state.ratingCount : 3,
+      reviews: Array.isArray(state.reviews) ? state.reviews.slice(0, 6) : [],
+      dailyMissions: Array.isArray(state.dailyMissions) ? state.dailyMissions : [],
+      profit: state.profit,
+      dayIncome: state.dayIncome,
+      dayProfit: state.dayProfit,
+      gameStatus: state.gameStatus,
+      goalReached: Boolean(state.goalReached),
+      lastDaySummary: state.lastDaySummary,
+      guestSpawnTimer: state.guestSpawnTimer,
+      nextGuestId: state.nextGuestId,
+      nextStaffId: state.nextStaffId,
+      roleCounters: { ...state.roleCounters },
+      grid: serializedGrid,
+      staff: state.staff.map((s) => ({
+        id: s.id,
+        role: s.role,
+        roleLabel: s.roleLabel,
+        name: s.name,
+        wage: s.wage,
+        color: s.color,
+        speed: s.speed,
+        state: s.state,
+        statusLabel: s.statusLabel,
+        cabin: s.cabin ? { r: s.cabin.r, c: s.cabin.c } : null,
+        workTimer: s.workTimer,
+        workDuration: s.workDuration,
+        idleCooldown: s.idleCooldown,
+        x: s.x,
+        y: s.y,
+        targetX: s.targetX,
+        targetY: s.targetY,
+      })),
+      guests: state.guests.map((g) => ({
+        id: g.id,
+        state: g.state,
+        cabin: g.cabin ? { r: g.cabin.r, c: g.cabin.c } : null,
+        parkingSlot: g.parkingSlot ?? null,
+        parkingProgress: g.parkingProgress || 0,
+        parkTimer: g.parkTimer || 0,
+        parkingWaitTimer: g.parkingWaitTimer || 0,
+        carFromX: g.carFromX,
+        carFromZ: g.carFromZ,
+        carColor: g.carColor,
+        stayDuration: g.stayDuration,
+        stayTimer: g.stayTimer,
+        waitTimer: g.waitTimer,
+        paid: Boolean(g.paid),
+        color: g.color,
+        speed: g.speed,
+        x: g.x,
+        y: g.y,
+        targetX: g.targetX,
+        targetY: g.targetY,
+      })),
+    };
+  }
 
+  function saveProgress() {
+    if (state.isVisiting) return false;
+    try {
+      const payload = buildSavePayload();
       window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
       updateSaveButtons();
       if (
@@ -2372,31 +2411,10 @@
     }
   }
 
-  function loadProgress() {
+  function applySavePayload(data, options = {}) {
     closeBuildConfirm();
-    let raw = null;
-    try {
-      raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
-    } catch {
-      raw = null;
-    }
-
-    if (!raw) {
-      showToast("Belum ada progres tersimpan di localStorage.", true);
-      updateSaveButtons();
-      return false;
-    }
-
-    let data = null;
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      showToast("Data simpanan rusak dan tidak bisa dimuat.", true);
-      return false;
-    }
-
     if (!data || !Array.isArray(data.grid) || data.grid.length !== GRID_SIZE) {
-      showToast("Format data simpanan tidak valid.", true);
+      if (!options.silent) showToast("Format data simpanan tidak valid.", true);
       return false;
     }
 
@@ -2529,9 +2547,39 @@
     updateHUD();
     updateStaffPanel();
     updateDailySummaryCard();
+    updateResortExtrasUI();
     updateSaveButtons();
-    showToast(`Progres Hari ${state.day} berhasil dimuat!`);
+    if (!options.silent) {
+      showToast(options.toastMessage || `Progres Hari ${state.day} berhasil dimuat!`);
+    }
     return true;
+  }
+
+  function loadProgress() {
+    if (state.isVisiting) return false;
+    closeBuildConfirm();
+    let raw = null;
+    try {
+      raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
+    } catch {
+      raw = null;
+    }
+
+    if (!raw) {
+      showToast("Belum ada progres tersimpan di localStorage.", true);
+      updateSaveButtons();
+      return false;
+    }
+
+    let data = null;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      showToast("Data simpanan rusak dan tidak bisa dimuat.", true);
+      return false;
+    }
+
+    return applySavePayload(data);
   }
 
   function restartGame() {
@@ -2758,6 +2806,7 @@
   }
 
   function completeDay() {
+    if (state.isVisiting) return;
     if (state.gameStatus !== "playing") return;
 
     const finishedDay = state.day;
@@ -3051,6 +3100,7 @@
   }
 
   function interactWithTile(r, c) {
+    if (state.isVisiting) return;
     if (state.gameStatus !== "playing") return;
     if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) return;
     const existing = state.grid[r][c];
@@ -8244,18 +8294,410 @@
     });
   }
 
-  function setExtrasPanelCollapsed(collapsed) {
-    if (!resortExtrasCardEl || !extrasToggleBtn) return;
-    resortExtrasCardEl.classList.toggle("collapsed", collapsed);
-    extrasToggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-    extrasToggleBtn.textContent = collapsed ? "+" : "−";
+  // =========================================================================
+  // FASE 3 & PERBAIKAN MISI/ULASAN: MODALS, LEADERBOARD, TEMAN & 3D VISIT MODE
+  // =========================================================================
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
-  if (extrasToggleBtn && resortExtrasCardEl) {
-    extrasToggleBtn.addEventListener("click", () => {
-      setExtrasPanelCollapsed(!resortExtrasCardEl.classList.contains("collapsed"));
+  function openMissionsModal() {
+    if (!missionsReviewsModalEl) return;
+    updateResortExtrasUI();
+    missionsReviewsModalEl.classList.remove("hidden");
+  }
+
+  function closeMissionsModal() {
+    if (!missionsReviewsModalEl) return;
+    missionsReviewsModalEl.classList.add("hidden");
+  }
+
+  if (openMissionsBtn) {
+    openMissionsBtn.addEventListener("click", openMissionsModal);
+  }
+  if (closeMissionsModalBtn) {
+    closeMissionsModalBtn.addEventListener("click", closeMissionsModal);
+  }
+  if (missionsReviewsModalEl) {
+    missionsReviewsModalEl.addEventListener("click", (e) => {
+      if (e.target === missionsReviewsModalEl) closeMissionsModal();
     });
   }
+
+  let activeSocialTab = "leaderboard";
+
+  function setSocialTab(tabName) {
+    activeSocialTab = tabName;
+    document.querySelectorAll(".social-tab-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.socialTab === tabName);
+    });
+    const panels = {
+      leaderboard: document.getElementById("socialPanelLeaderboard"),
+      friends: document.getElementById("socialPanelFriends"),
+      cloud: document.getElementById("socialPanelCloud"),
+    };
+    Object.entries(panels).forEach(([k, el]) => {
+      if (el) el.classList.toggle("hidden", k !== tabName);
+    });
+    if (tabName === "leaderboard") refreshLeaderboardUI();
+    if (tabName === "friends") refreshFriendsUI();
+    if (tabName === "cloud") refreshCloudStatusUI();
+  }
+
+  function refreshCloudStatusUI() {
+    const authApi = window.BobocabinAuth;
+    const user = authApi && typeof authApi.getUser === "function" ? authApi.getUser() : null;
+    const code = authApi && typeof authApi.getFriendCode === "function" ? authApi.getFriendCode() : "";
+
+    if (socialAuthHintEl) {
+      socialAuthHintEl.textContent = user
+        ? `Masuk sebagai ${user.displayName || user.email} · Kode: ${code}`
+        : "Login Gmail untuk simpan cloud, masuk leaderboard, & tambah teman.";
+    }
+    if (myFriendCodeValueEl) {
+      myFriendCodeValueEl.textContent = user ? code : "Login Gmail dulu";
+    }
+    if (copyFriendCodeBtn) {
+      copyFriendCodeBtn.disabled = !user || !code;
+    }
+    if (cloudStatusTitleEl && cloudStatusDescEl) {
+      if (user) {
+        cloudStatusTitleEl.textContent = `Terhubung Cloud (${user.displayName || user.email})`;
+        cloudStatusDescEl.textContent =
+          "Progres resort tersimpan otomatis ke Cloud saat Save atau ganti hari, dan profil resort tampil di Leaderboard.";
+      } else {
+        cloudStatusTitleEl.textContent = "Mode Tamu (Lokal Saja)";
+        cloudStatusDescEl.textContent =
+          "Masuk dengan Gmail di pojok kiri atas agar progres tersimpan ke Cloud dan bisa dilanjutkan di perangkat lain.";
+      }
+    }
+    if (cloudSyncNowBtn) cloudSyncNowBtn.disabled = !user || Boolean(state.isVisiting);
+    if (cloudRestoreBtn) cloudRestoreBtn.disabled = !user || Boolean(state.isVisiting);
+  }
+
+  async function refreshLeaderboardUI() {
+    if (!leaderboardListEl) return;
+    const authApi = window.BobocabinAuth;
+    if (!authApi || typeof authApi.fetchLeaderboard !== "function") {
+      leaderboardListEl.innerHTML = '<li class="extras-empty">Leaderboard belum siap.</li>';
+      return;
+    }
+    leaderboardListEl.innerHTML = '<li class="extras-empty">Memuat peringkat...</li>';
+    const rows = await authApi.fetchLeaderboard(20);
+    if (!rows || rows.length === 0) {
+      leaderboardListEl.innerHTML =
+        '<li class="extras-empty">Belum ada resort di leaderboard. Login Gmail & klik Save untuk jadi yang pertama!</li>';
+      return;
+    }
+    const me = authApi.getUser();
+    const myUid = me ? me.uid : null;
+    leaderboardListEl.innerHTML = rows
+      .map((item, idx) => {
+        const rank = idx + 1;
+        const isMe = myUid && item.ownerId === myUid;
+        const rankClass = rank <= 3 ? `top-${rank}` : "";
+        const profitStr = (Number(item.profit) || 0).toLocaleString("id-ID");
+        const ratingStr = (Number(item.rating) || 4.2).toFixed(1);
+        const dayStr = Number(item.day) || 1;
+        const nameSafe = escapeHtml(item.displayName || "Pengelola");
+        const uidSafe = escapeHtml(item.ownerId || item.id);
+        return `<li class="social-row ${isMe ? "is-me" : ""}">
+          <div class="social-row-main">
+            <span class="rank-pill ${rankClass}">#${rank}</span>
+            <div class="social-user-info">
+              <span class="social-user-name">${nameSafe}${isMe ? " (Kamu)" : ""}</span>
+              <span class="social-user-stats">Profit +${profitStr} · ★ ${ratingStr} · Hari ${dayStr}</span>
+            </div>
+          </div>
+          <div class="social-row-actions">
+            ${
+              isMe
+                ? ""
+                : `<button class="visit-resort-btn" type="button" data-visit-uid="${uidSafe}">🏡 Visit</button>`
+            }
+          </div>
+        </li>`;
+      })
+      .join("");
+  }
+
+  async function refreshFriendsUI() {
+    refreshCloudStatusUI();
+    if (!friendsListEl) return;
+    const authApi = window.BobocabinAuth;
+    const user = authApi && typeof authApi.getUser === "function" ? authApi.getUser() : null;
+    if (!user) {
+      friendsListEl.innerHTML =
+        '<li class="extras-empty">Login Gmail dulu untuk menambah teman &amp; mengunjungi resort mereka.</li>';
+      return;
+    }
+    friendsListEl.innerHTML = '<li class="extras-empty">Memuat daftar teman...</li>';
+    const friends = await authApi.fetchFriends();
+    if (!friends || friends.length === 0) {
+      friendsListEl.innerHTML =
+        '<li class="extras-empty">Belum ada teman. Bagikan Kode Teman kamu atau masukkan kode teman di atas!</li>';
+      return;
+    }
+    friendsListEl.innerHTML = friends
+      .map((f) => {
+        const nameSafe = escapeHtml(f.displayName || "Teman");
+        const codeSafe = escapeHtml(f.friendCode || "");
+        const uidSafe = escapeHtml(f.friendUid || f.id);
+        const statsText = f.hasResort
+          ? `Profit +${(Number(f.profit) || 0).toLocaleString("id-ID")} · ★ ${(Number(f.rating) || 4.2).toFixed(1)} · Hari ${Number(f.day) || 1}`
+          : `${codeSafe} · Belum unggah resort`;
+        return `<li class="social-row">
+          <div class="social-row-main">
+            <div class="social-user-info">
+              <span class="social-user-name">${nameSafe}</span>
+              <span class="social-user-stats">${statsText}</span>
+            </div>
+          </div>
+          <div class="social-row-actions">
+            ${
+              f.hasResort
+                ? `<button class="visit-resort-btn" type="button" data-visit-uid="${uidSafe}">🏡 Visit</button>`
+                : ""
+            }
+            <button class="remove-friend-btn" type="button" data-remove-uid="${uidSafe}" title="Hapus teman">✕</button>
+          </div>
+        </li>`;
+      })
+      .join("");
+  }
+
+  function openSocialModal(initialTab = "leaderboard") {
+    if (!socialModalEl) return;
+    refreshCloudStatusUI();
+    socialModalEl.classList.remove("hidden");
+    setSocialTab(initialTab);
+  }
+
+  function closeSocialModal() {
+    if (!socialModalEl) return;
+    socialModalEl.classList.add("hidden");
+  }
+
+  // 3D Visit Mode: simpan resort sendiri di memori, muat resort teman read-only
+  function enterVisitMode(resortData) {
+    if (!resortData || !Array.isArray(resortData.grid) || resortData.grid.length !== GRID_SIZE) {
+      showToast("Data resort teman belum tersedia untuk dikunjungi.", true);
+      return;
+    }
+    if (!state.isVisiting) {
+      state.visitBackup = buildSavePayload();
+      state.visitPrevSpeed = state.speed || 1;
+    }
+    closeSocialModal();
+    closeMissionsModal();
+    closeBuildConfirm();
+
+    state.isVisiting = true;
+    setSpeed(0);
+
+    const syntheticPayload = {
+      version: 1,
+      balance: resortData.balance || 0,
+      day: resortData.day || 1,
+      dayProgress: 0.35,
+      weather: resortData.weather === "rain" ? "rain" : "sunny",
+      dailyEvent: "normal",
+      parkingSlots: resortData.parkingSlots || ECONOMY.parking.slots,
+      rating: resortData.rating || 4.2,
+      ratingCount: 5,
+      reviews: [],
+      dailyMissions: [],
+      profit: resortData.profit || 0,
+      dayIncome: 0,
+      dayProfit: 0,
+      gameStatus: "playing",
+      goalReached: false,
+      lastDaySummary: null,
+      grid: resortData.grid,
+      staff: [],
+      guests: [],
+    };
+    applySavePayload(syntheticPayload, { silent: true });
+
+    document.body.classList.add("visit-mode");
+    if (visitModeTitleEl) {
+      visitModeTitleEl.textContent = `🏡 Mengunjungi Resort ${resortData.displayName || "Teman"}`;
+    }
+    if (visitModeMetaEl) {
+      const ratingStr = (Number(resortData.rating) || 4.2).toFixed(1);
+      const profitStr = (Number(resortData.profit) || 0).toLocaleString("id-ID");
+      visitModeMetaEl.textContent = `★ ${ratingStr} · Hari ${resortData.day || 1} · Profit +${profitStr} · Mode Lihat Saja`;
+    }
+    if (visitModeBannerEl) {
+      visitModeBannerEl.classList.remove("hidden");
+    }
+    showToast(`Selamat datang di resort ${resortData.displayName || "teman"}! Geser & zoom untuk berkeliling.`);
+  }
+
+  function exitVisitMode() {
+    if (!state.isVisiting) return;
+    state.isVisiting = false;
+    document.body.classList.remove("visit-mode");
+    if (visitModeBannerEl) {
+      visitModeBannerEl.classList.add("hidden");
+    }
+    if (state.visitBackup) {
+      applySavePayload(state.visitBackup, { silent: true });
+      state.visitBackup = null;
+    }
+    setSpeed(state.visitPrevSpeed || 1);
+    showToast("Kembali ke resort kamu sendiri.");
+  }
+
+  async function handleVisitByUid(uid) {
+    const authApi = window.BobocabinAuth;
+    if (!authApi || typeof authApi.fetchFriendResort !== "function") return;
+    showToast("Memuat resort 3D...");
+    const data = await authApi.fetchFriendResort(uid);
+    if (!data) {
+      showToast("Resort belum dipublikasikan atau gagal dimuat.", true);
+      return;
+    }
+    enterVisitMode(data);
+  }
+
+  if (openSocialBtn) {
+    openSocialBtn.addEventListener("click", () => openSocialModal("leaderboard"));
+  }
+  if (closeSocialModalBtn) {
+    closeSocialModalBtn.addEventListener("click", closeSocialModal);
+  }
+  if (socialModalEl) {
+    socialModalEl.addEventListener("click", (e) => {
+      if (e.target === socialModalEl) closeSocialModal();
+    });
+  }
+  document.querySelectorAll(".social-tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setSocialTab(btn.dataset.socialTab || "leaderboard");
+    });
+  });
+  if (refreshLeaderboardBtn) {
+    refreshLeaderboardBtn.addEventListener("click", refreshLeaderboardUI);
+  }
+  if (copyFriendCodeBtn) {
+    copyFriendCodeBtn.addEventListener("click", async () => {
+      const code = window.BobocabinAuth ? window.BobocabinAuth.getFriendCode() : "";
+      if (!code) return;
+      try {
+        await navigator.clipboard.writeText(code);
+        showToast(`Kode teman ${code} disalin!`);
+      } catch {
+        showToast(`Kode teman kamu: ${code}`);
+      }
+    });
+  }
+  if (addFriendFormEl && addFriendInputEl) {
+    addFriendFormEl.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const authApi = window.BobocabinAuth;
+      if (!authApi || typeof authApi.addFriendByCode !== "function") return;
+      const code = addFriendInputEl.value.trim();
+      if (!code) return;
+      const res = await authApi.addFriendByCode(code);
+      showToast(res.message, !res.ok);
+      if (res.ok) {
+        addFriendInputEl.value = "";
+        refreshFriendsUI();
+      }
+    });
+  }
+  if (leaderboardListEl) {
+    leaderboardListEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-visit-uid]");
+      if (btn) handleVisitByUid(btn.dataset.visitUid);
+    });
+  }
+  if (friendsListEl) {
+    friendsListEl.addEventListener("click", async (e) => {
+      const visitBtn = e.target.closest("[data-visit-uid]");
+      if (visitBtn) {
+        handleVisitByUid(visitBtn.dataset.visitUid);
+        return;
+      }
+      const removeBtn = e.target.closest("[data-remove-uid]");
+      if (removeBtn && window.BobocabinAuth) {
+        const ok = await window.BobocabinAuth.removeFriend(removeBtn.dataset.removeUid);
+        if (ok) {
+          showToast("Teman dihapus dari daftar.");
+          refreshFriendsUI();
+        }
+      }
+    });
+  }
+  if (cloudSyncNowBtn) {
+    cloudSyncNowBtn.addEventListener("click", async () => {
+      const authApi = window.BobocabinAuth;
+      if (!authApi || !authApi.getUser()) {
+        showToast("Login Gmail terlebih dahulu.", true);
+        return;
+      }
+      const payload = buildSavePayload();
+      const ok = await authApi.saveCloud(payload);
+      showToast(
+        ok ? "Tersimpan ke Cloud & diperbarui di Leaderboard!" : "Gagal menyimpan ke Cloud.",
+        !ok
+      );
+      if (ok && activeSocialTab === "leaderboard") refreshLeaderboardUI();
+    });
+  }
+  if (cloudRestoreBtn) {
+    cloudRestoreBtn.addEventListener("click", async () => {
+      const authApi = window.BobocabinAuth;
+      if (!authApi || !authApi.getUser()) {
+        showToast("Login Gmail terlebih dahulu.", true);
+        return;
+      }
+      showToast("Mengambil progres dari Cloud...");
+      const cloudData = await authApi.loadCloud();
+      if (!cloudData) {
+        showToast("Belum ada progres tersimpan di Cloud.", true);
+        return;
+      }
+      const ok = applySavePayload(cloudData, {
+        toastMessage: `Progres Cloud Hari ${cloudData.day || 1} berhasil dimuat!`,
+      });
+      if (ok) {
+        try {
+          window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(cloudData));
+        } catch {
+          // Abaikan
+        }
+        closeSocialModal();
+      }
+    });
+  }
+  if (exitVisitBtn) {
+    exitVisitBtn.addEventListener("click", exitVisitMode);
+  }
+
+  window.addEventListener("bobocabin:auth-changed", () => {
+    refreshCloudStatusUI();
+    if (socialModalEl && !socialModalEl.classList.contains("hidden")) {
+      if (activeSocialTab === "friends") refreshFriendsUI();
+      if (activeSocialTab === "leaderboard") refreshLeaderboardUI();
+    }
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (missionsReviewsModalEl && !missionsReviewsModalEl.classList.contains("hidden")) {
+        closeMissionsModal();
+      } else if (socialModalEl && !socialModalEl.classList.contains("hidden")) {
+        closeSocialModal();
+      }
+    }
+  });
 
   state.dailyMissions = generateDailyMissions(1);
   syncEconomyUI();
@@ -8264,7 +8706,6 @@
   rebuildParkingLot3D();
   resizeCanvas();
   setStaffPanelCollapsed(window.innerWidth <= 720);
-  setExtrasPanelCollapsed(window.innerWidth <= 720);
   setMapZoom(1);
   if (landingOverlayEl && !landingOverlayEl.classList.contains("is-hidden")) {
     setSpeed(0);
@@ -8274,5 +8715,6 @@
   updateDailySummaryCard();
   updateResortExtrasUI();
   updateSaveButtons();
+  refreshCloudStatusUI();
   requestAnimationFrame(gameLoop);
 })();

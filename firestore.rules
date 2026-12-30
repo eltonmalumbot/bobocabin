@@ -1,22 +1,14 @@
 rules_version = '2';
 
 // Assumed Data Model:
-// Collection saves (ID: userId == request.auth.uid) -> fields:
-//   ownerId: string (required, immutable, == request.auth.uid, size <= 128)
-//   email: string (required, valid email, size <= 320)
-//   displayName: string (optional, size <= 120)
-//   saveJson: string (required, size <= 500000)
-//   day: number (required, 1 <= day <= 100000)
-//   balance: number (required, -10000000 <= balance <= 1000000000)
-//   updatedAt: timestamp (required)
-//
-// Access Matrix:
-// Collection saves ->
-//   get: owner only (isOwner(userId))
-//   list: denied (each user reads their own document directly by UID)
-//   create: owner only with valid schema and ownerId == request.auth.uid
-//   update: owner only with valid schema and immutable ownerId
-//   delete: owner only (isOwner(userId))
+// 1. saves/{userId} (private owner-only full game backup)
+// 2. publicResorts/{userId} (public leaderboard & 3D Visit Resort snapshot; ZERO PII/email)
+//    fields: ownerId, displayName, photoURL (optional), friendCode, day, profit,
+//            balance, rating, parkingSlots, weather, gridJson, updatedAt
+// 3. friendCodes/{code} (exact-code lookup mapping BC-XXXXXX -> ownerId)
+//    fields: ownerId, displayName, friendCode, updatedAt
+// 4. users/{userId}/friends/{friendUid} (owner's personal friends list)
+//    fields: friendUid, friendCode, displayName, addedAt
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -46,6 +38,13 @@ service cloud.firestore {
         && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
     }
 
+    function isValidFriendCode(code) {
+      return code is string
+        && code.size() >= 6
+        && code.size() <= 12
+        && code.matches("^BC-[A-Z0-9]{4,9}$");
+    }
+
     function isValidGameSave(data, userId) {
       return hasRequiredFields(['ownerId', 'email', 'saveJson', 'day', 'balance', 'updatedAt'])
         && hasOnlyAllowedFields(['ownerId', 'email', 'displayName', 'saveJson', 'day', 'balance', 'updatedAt'])
@@ -66,6 +65,55 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPublicResort(data, userId) {
+      return hasRequiredFields(['ownerId', 'displayName', 'friendCode', 'day', 'profit', 'balance', 'rating', 'parkingSlots', 'weather', 'gridJson', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'displayName', 'photoURL', 'friendCode', 'day', 'profit', 'balance', 'rating', 'parkingSlots', 'weather', 'gridJson', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId.size() <= 128
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && isValidFriendCode(data.friendCode)
+        && data.day is number && data.day >= 1 && data.day <= 100000
+        && data.profit is number && data.profit >= -100000000 && data.profit <= 10000000000
+        && data.balance is number && data.balance >= -10000000 && data.balance <= 1000000000
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.parkingSlots is number && data.parkingSlots >= 3 && data.parkingSlots <= 6
+        && (data.weather == 'sunny' || data.weather == 'rain')
+        && data.gridJson is string && data.gridJson.size() >= 2 && data.gridJson.size() <= 200000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendCodeDoc(data, code) {
+      return hasRequiredFields(['ownerId', 'displayName', 'friendCode', 'updatedAt'])
+        && hasOnlyAllowedFields(['ownerId', 'displayName', 'friendCode', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() <= 128
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.friendCode == code
+        && isValidFriendCode(code)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendEntry(data, friendUid) {
+      return hasRequiredFields(['friendUid', 'friendCode', 'displayName', 'addedAt'])
+        && hasOnlyAllowedFields(['friendUid', 'friendCode', 'displayName', 'addedAt'])
+        && data.friendUid is string
+        && data.friendUid == friendUid
+        && data.friendUid != request.auth.uid
+        && data.friendUid.size() <= 128
+        && isValidFriendCode(data.friendCode)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.addedAt is timestamp;
+    }
+
     match /saves/{userId} {
       allow get: if isOwner(userId);
       allow list: if false;
@@ -78,6 +126,38 @@ service cloud.firestore {
         && areImmutableFieldsUnchanged(['ownerId'])
         && request.auth.token.email_verified == true
         && request.resource.data.email == request.auth.token.email;
+      allow delete: if isOwner(userId);
+    }
+
+    match /publicResorts/{userId} {
+      allow get, list: if true;
+      allow create: if isOwner(userId)
+        && isValidPublicResort(request.resource.data, userId);
+      allow update: if isOwner(userId)
+        && isValidPublicResort(request.resource.data, userId)
+        && areImmutableFieldsUnchanged(['ownerId']);
+      allow delete: if isOwner(userId);
+    }
+
+    match /friendCodes/{code} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+      allow create: if isAuthenticated()
+        && isValidFriendCodeDoc(request.resource.data, code);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidFriendCodeDoc(request.resource.data, code)
+        && areImmutableFieldsUnchanged(['ownerId', 'friendCode']);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/friends/{friendUid} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && isValidFriendEntry(request.resource.data, friendUid);
+      allow update: if isOwner(userId)
+        && isValidFriendEntry(request.resource.data, friendUid)
+        && areImmutableFieldsUnchanged(['friendUid']);
       allow delete: if isOwner(userId);
     }
 
