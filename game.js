@@ -3733,6 +3733,13 @@
       group.add(inst);
     }
 
+    group.userData.windData = {
+      treeSpecs,
+      tierConfigs,
+      tierInsts,
+      dummy: new THREE.Object3D(),
+    };
+
     return group;
   }
 
@@ -6010,6 +6017,7 @@
     }
     const pineForest = createInstancedPineForest(treeSpecs);
     scene.add(pineForest);
+    threeState.pineForestWind = pineForest.userData.windData || null;
 
     // Semak pakis hijau Cikole via InstancedMesh (1 draw call, ringan & rimbun)
     const fernPositions = [];
@@ -6051,6 +6059,11 @@
       fernInst.instanceMatrix.needsUpdate = true;
       if (fernInst.instanceColor) fernInst.instanceColor.needsUpdate = true;
       scene.add(fernInst);
+      threeState.fernWind = {
+        fernPositions,
+        fernInst,
+        dummy: new THREE.Object3D(),
+      };
     }
 
     // 4. Grup Dinamis (Jalur Tanah, Bangunan, Karakter, Mobil Parkir, Bara Api, Hover)
@@ -6287,6 +6300,16 @@
           ud.fireLight.intensity = (0.75 + nightFactor * 0.9) * flicker;
         } else if (ud && ud.kind === "pine") {
           const wilted = isPlantWilted(cell);
+          const windTime = performance.now() * 0.001;
+          const rainBoost = state.weather === "rain" ? 1.5 : 1.0;
+          const gust = (0.72 + 0.28 * Math.sin(windTime * 0.75)) * rainBoost;
+          const phase = r * 1.15 + c * 0.9;
+          const amp = (wilted ? 0.028 : 0.068) * gust;
+          entry.mesh.rotation.z =
+            Math.sin(windTime * 1.85 + phase) * amp +
+            Math.sin(windTime * 3.3 + phase * 1.7) * (amp * 0.28);
+          entry.mesh.rotation.x = Math.cos(windTime * 1.4 + phase * 0.8) * (amp * 0.45);
+
           if (ud.foliageMats) {
             for (const f of ud.foliageMats) {
               f.mat.color.setHex(wilted ? f.wilted : f.healthy);
@@ -6302,8 +6325,15 @@
           }
         } else if (ud && ud.kind === "flower" && ud.stemGroup) {
           const wilted = isPlantWilted(cell);
+          const windTime = performance.now() * 0.001;
+          const rainBoost = state.weather === "rain" ? 1.55 : 1.0;
+          const gust = (0.72 + 0.28 * Math.sin(windTime * 0.85)) * rainBoost;
+          const phase = r * 1.7 + c * 1.2;
+          const amp = (wilted ? 0.04 : 0.115) * gust;
           ud.stemGroup.rotation.z =
-            Math.sin(state.elapsedTime * 2.4 + r * 1.7 + c) * (wilted ? 0.02 : 0.05);
+            Math.sin(windTime * 2.5 + phase) * amp +
+            Math.sin(windTime * 4.4 + phase * 1.4) * (amp * 0.3);
+          ud.stemGroup.rotation.x = Math.cos(windTime * 1.9 + phase * 0.9) * (amp * 0.55);
           ud.stemGroup.scale.y = wilted ? 0.82 : 1;
           if (ud.stemMat) ud.stemMat.color.setHex(wilted ? 0x7b7848 : 0x3b8c4a);
           if (ud.petalMat) ud.petalMat.color.setHex(wilted ? 0xa56c6c : 0xe63946);
@@ -6806,6 +6836,69 @@
     }
   }
 
+  function updateWind3D() {
+    const t = performance.now() * 0.001;
+    const rainBoost = state.weather === "rain" ? 1.55 : 1.0;
+    const globalGust = (0.7 + 0.3 * Math.sin(t * 0.65)) * rainBoost;
+
+    // 1. Goyangan kanopi 3 lapis pohon pinus hutan luar (InstancedMesh)
+    const pf = threeState.pineForestWind;
+    if (pf && pf.treeSpecs && pf.tierInsts) {
+      const { treeSpecs, tierConfigs, tierInsts, dummy } = pf;
+      const layerSwayAmp = [0.032, 0.056, 0.088];
+      const layerShiftAmp = [0.014, 0.032, 0.055];
+
+      for (let i = 0; i < treeSpecs.length; i++) {
+        const tree = treeSpecs[i];
+        const phase = tree.x * 0.36 + tree.z * 0.28;
+        const primary = Math.sin(t * 1.45 + phase);
+        const secondary = Math.sin(t * 2.75 + phase * 1.6) * 0.32;
+        const windWave = (primary + secondary) * globalGust;
+        const crossWave = Math.cos(t * 1.15 + phase * 0.85) * globalGust;
+
+        for (let layer = 0; layer < tierInsts.length; layer++) {
+          const sx = tree.scaleR;
+          const sy = tree.scaleH;
+          const tiltZ = windWave * layerSwayAmp[layer];
+          const tiltX = crossWave * layerSwayAmp[layer] * 0.45;
+          const shiftX = windWave * layerShiftAmp[layer] * sy;
+          const shiftZ = crossWave * layerShiftAmp[layer] * 0.4 * sy;
+
+          dummy.position.set(
+            tree.x + shiftX,
+            tierConfigs[layer].baseY * sy,
+            tree.z + shiftZ
+          );
+          dummy.rotation.set(tiltX, tree.rotY + layer * 0.45, tiltZ);
+          dummy.scale.set(sx, sy, sx);
+          dummy.updateMatrix();
+          tierInsts[layer].setMatrixAt(i, dummy.matrix);
+        }
+      }
+      for (let layer = 0; layer < tierInsts.length; layer++) {
+        tierInsts[layer].instanceMatrix.needsUpdate = true;
+      }
+    }
+
+    // 2. Goyangan semak pakis hijau hutan luar (InstancedMesh)
+    const fw = threeState.fernWind;
+    if (fw && fw.fernPositions && fw.fernInst) {
+      const { fernPositions, fernInst, dummy } = fw;
+      for (let i = 0; i < fernPositions.length; i++) {
+        const f = fernPositions[i];
+        const phase = f.x * 0.55 + f.z * 0.45;
+        const swayZ = Math.sin(t * 2.1 + phase) * 0.085 * globalGust;
+        const swayX = Math.cos(t * 1.65 + phase) * 0.05 * globalGust;
+        dummy.position.set(f.x, 0.08 * f.s, f.z);
+        dummy.rotation.set(swayX, f.ry, swayZ);
+        dummy.scale.set(f.s * 1.15, f.s * 0.75, f.s * 1.15);
+        dummy.updateMatrix();
+        fernInst.setMatrixAt(i, dummy.matrix);
+      }
+      fernInst.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   function draw(dt) {
     if (!threeState.initialized) return;
 
@@ -6856,6 +6949,7 @@
     syncCharacters3D(dt);
     syncCars3D(dt, nightFactor);
     updateHoverMesh3D();
+    updateWind3D();
     updateRain3D(dt);
     updateFloatingTextDOM();
 
