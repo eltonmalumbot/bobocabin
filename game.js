@@ -2103,6 +2103,27 @@
 
   function updateStaffPanel() {
     updateHireButtonsState();
+    const roleCounts = {};
+    for (const s of state.staff) {
+      roleCounts[s.role] = (roleCounts[s.role] || 0) + 1;
+    }
+    hireRoleButtons.forEach((btn) => {
+      const roleId = btn.dataset.hireRole;
+      const nameWrap = btn.querySelector(".hire-role-name");
+      if (!nameWrap) return;
+      let pill = nameWrap.querySelector(".hire-count-pill");
+      const count = roleCounts[roleId] || 0;
+      if (count > 0) {
+        if (!pill) {
+          pill = document.createElement("span");
+          pill.className = "hire-count-pill";
+          nameWrap.appendChild(pill);
+        }
+        pill.textContent = String(count);
+      } else if (pill) {
+        pill.remove();
+      }
+    });
     if (!staffCountEl || !staffListEl) return;
     staffCountEl.textContent = `${state.staff.length} Staf`;
     if (staffTotalWageEl) {
@@ -8699,6 +8720,23 @@
     }
   });
 
+  const hudLeftStackEl = document.getElementById("hudLeftStack");
+  const hudToggleBtn = document.getElementById("hudToggleBtn");
+
+  function setHudCollapsed(collapsed) {
+    if (!hudLeftStackEl || !hudToggleBtn) return;
+    hudLeftStackEl.classList.toggle("collapsed", collapsed);
+    hudToggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    hudToggleBtn.textContent = collapsed ? "+" : "−";
+    hudToggleBtn.title = collapsed ? "Buka panel status lengkap" : "Perkecil panel status";
+  }
+
+  if (hudToggleBtn && hudLeftStackEl) {
+    hudToggleBtn.addEventListener("click", () => {
+      setHudCollapsed(!hudLeftStackEl.classList.contains("collapsed"));
+    });
+  }
+
   state.dailyMissions = generateDailyMissions(1);
   syncEconomyUI();
   initGrid();
@@ -8706,6 +8744,7 @@
   rebuildParkingLot3D();
   resizeCanvas();
   setStaffPanelCollapsed(window.innerWidth <= 720);
+  setHudCollapsed(window.innerHeight <= 500);
   setMapZoom(1);
   if (landingOverlayEl && !landingOverlayEl.classList.contains("is-hidden")) {
     setSpeed(0);
