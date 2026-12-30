@@ -54,7 +54,7 @@
       chefSpeed: 88,
     },
     plant: {
-      maxHealth: 3,
+      maxHealth: 6, // 6 -> 5 -> 4 -> 3 (4 hari sehat, layu di hari ke-5 saat <= 2)
       wiltPerDay: 1,
       wiltedThreshold: 2,
       careSeconds: 3.0,
