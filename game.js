@@ -22,11 +22,18 @@
       deluxeUpgradeCost: 200,
       deluxeIncomePerHour: 40,
       deluxeGuestPayment: 90, // 2x pendapatan Standard (40/jam dari 20/jam)
+      hottubUpgradeCost: 350,
+      hottubIncomePerHour: 60,
+      hottubGuestPayment: 135, // Deluxe Hot Tub privat
+      executiveUpgradeCost: 500,
+      executiveIncomePerHour: 85,
+      executiveGuestPayment: 190, // Executive Cabin (1 King + 1 Queen)
     },
     facilities: {
       campfire: { cost: 60, bonusPerHour: 5, maxBonusPerCabin: 30 },
       bbq: { cost: 120, bonusPerHour: 10, maxBonusPerCabin: 60 },
       path: { cost: 40, bonusPerHour: 3, maxBonusPerCabin: 18 },
+      playground: { cost: 220, bonusPerHour: 6, maxBonusPerCabin: 36 },
       reception_kitchen: {
         cost: 500,
         bonusPerHour: 5,
@@ -319,6 +326,19 @@
       isCabin: false,
       description: `Menambah kepuasan tamu (+${ECONOMY.facilities.toilet.bonusPerHour}/jam · +${ECONOMY.facilities.toilet.bonusPerHour * ECONOMY.effectiveBonusHoursPerDay}/hr untuk kabin terdekat).`,
     },
+    playground: {
+      id: "playground",
+      name: "Playground Anak",
+      cost: ECONOMY.facilities.playground.cost,
+      baseIncome: 0,
+      upkeep: 0,
+      capacity: 0,
+      bonusPerHour: ECONOMY.facilities.playground.bonusPerHour,
+      bonusPerCabin: ECONOMY.facilities.playground.bonusPerHour * ECONOMY.effectiveBonusHoursPerDay,
+      maxBonusPerCabin: ECONOMY.facilities.playground.maxBonusPerCabin,
+      isCabin: false,
+      description: `Playground anak dengan perosotan merah, terowongan & ayunan (+${ECONOMY.facilities.playground.bonusPerHour}/jam · +${ECONOMY.facilities.playground.bonusPerHour * ECONOMY.effectiveBonusHoursPerDay}/hr untuk kabin terdekat).`,
+    },
     pine: {
       id: "pine",
       name: "Pohon Pinus",
@@ -340,6 +360,54 @@
       isCabin: false,
       isPlant: true,
       description: `Memperindah sekitar: +${ECONOMY.plants.flower.bonusPerCabin}/tamu per kabin sekitar (maks. +${ECONOMY.plants.flower.maxBonusPerCabin}/kabin).`,
+    },
+  };
+
+  const CABIN_TIERS = {
+    standard: {
+      id: "standard",
+      label: "Bobocabin Standard",
+      shortLabel: "Standard",
+      incomePerHour: ECONOMY.cabin.incomePerHour,
+      guestPayment: ECONOMY.cabin.guestPayment,
+      nextTier: "deluxe",
+      upgradeCost: ECONOMY.cabin.deluxeUpgradeCost,
+      totalInvested: ECONOMY.cabin.cost,
+    },
+    deluxe: {
+      id: "deluxe",
+      label: "Bobocabin Deluxe",
+      shortLabel: "Deluxe",
+      incomePerHour: ECONOMY.cabin.deluxeIncomePerHour,
+      guestPayment: ECONOMY.cabin.deluxeGuestPayment,
+      nextTier: "deluxe_hottub",
+      upgradeCost: ECONOMY.cabin.hottubUpgradeCost,
+      totalInvested: ECONOMY.cabin.cost + ECONOMY.cabin.deluxeUpgradeCost,
+    },
+    deluxe_hottub: {
+      id: "deluxe_hottub",
+      label: "Deluxe Hot Tub",
+      shortLabel: "Hot Tub",
+      incomePerHour: ECONOMY.cabin.hottubIncomePerHour,
+      guestPayment: ECONOMY.cabin.hottubGuestPayment,
+      nextTier: "executive",
+      upgradeCost: ECONOMY.cabin.executiveUpgradeCost,
+      totalInvested:
+        ECONOMY.cabin.cost + ECONOMY.cabin.deluxeUpgradeCost + ECONOMY.cabin.hottubUpgradeCost,
+    },
+    executive: {
+      id: "executive",
+      label: "Executive Cabin",
+      shortLabel: "Executive",
+      incomePerHour: ECONOMY.cabin.executiveIncomePerHour,
+      guestPayment: ECONOMY.cabin.executiveGuestPayment,
+      nextTier: null,
+      upgradeCost: 0,
+      totalInvested:
+        ECONOMY.cabin.cost +
+        ECONOMY.cabin.deluxeUpgradeCost +
+        ECONOMY.cabin.hottubUpgradeCost +
+        ECONOMY.cabin.executiveUpgradeCost,
     },
   };
 
@@ -2176,17 +2244,20 @@
       const cell = state.grid[state.pendingAction.r]
         ? state.grid[state.pendingAction.r][state.pendingAction.c]
         : null;
-      if (!cell || cell.type !== "bobocabin" || getCabinVariant(cell) === "deluxe") {
+      const curTier = cell && cell.type === "bobocabin" ? CABIN_TIERS[getCabinVariant(cell)] : null;
+      if (!curTier || !curTier.nextTier) {
         closeBuildConfirm();
         return;
       }
 
-      const cost = ECONOMY.cabin.deluxeUpgradeCost;
+      const nextTierDef = CABIN_TIERS[curTier.nextTier];
+      const cost = curTier.upgradeCost;
       const affordable = state.balance >= cost;
-      if (buildConfirmNameEl) buildConfirmNameEl.textContent = "Upgrade ke Deluxe";
+      const actionLabel = `Upgrade ke ${nextTierDef.shortLabel}`;
+      if (buildConfirmNameEl) buildConfirmNameEl.textContent = actionLabel;
       if (buildConfirmCostEl) buildConfirmCostEl.textContent = `Biaya ${cost}`;
       if (confirmBuildBtn) {
-        confirmBuildBtn.textContent = "Upgrade ke Deluxe";
+        confirmBuildBtn.textContent = actionLabel;
         confirmBuildBtn.disabled = !affordable;
       }
       if (buildConfirmWarnEl) {
@@ -2256,23 +2327,27 @@
     if (state.gameStatus !== "playing") return;
     if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) return;
     const cell = state.grid[r][c];
-    if (!cell || cell.type !== "bobocabin" || getCabinVariant(cell) === "deluxe") return;
+    if (!cell || cell.type !== "bobocabin") return;
 
-    const cost = ECONOMY.cabin.deluxeUpgradeCost;
+    const curTier = CABIN_TIERS[getCabinVariant(cell)];
+    if (!curTier || !curTier.nextTier) return;
+
+    const nextTier = CABIN_TIERS[curTier.nextTier];
+    const cost = curTier.upgradeCost;
     if (state.balance < cost) {
-      showToast(`Saldo tidak cukup! Butuh ${cost} untuk upgrade ke Kabin Deluxe.`, true);
+      showToast(`Saldo tidak cukup! Butuh ${cost} untuk upgrade ke ${nextTier.label}.`, true);
       return;
     }
 
     state.balance -= cost;
-    cell.cabinType = "deluxe";
-    cell.cabin = { type: "deluxe" };
+    cell.cabinType = nextTier.id;
+    cell.cabin = { type: nextTier.id };
     cell.popScale = 0.65;
 
     const pos = tileToPixelCenter(r, c);
-    addFloatingText(pos.x, pos.y - 8, `Deluxe -${cost}`, PALETTE.warmGlow);
+    addFloatingText(pos.x, pos.y - 8, `${nextTier.shortLabel} -${cost}`, PALETTE.warmGlow);
     showToast(
-      `Kabin di-upgrade ke Deluxe! (+${ECONOMY.cabin.deluxeIncomePerHour}/jam · +${ECONOMY.cabin.deluxeGuestPayment}/tamu)`
+      `Kabin di-upgrade ke ${nextTier.label}! (+${nextTier.incomePerHour}/jam · +${nextTier.guestPayment}/tamu)`
     );
     updateHUD();
     saveProgress();
@@ -2345,12 +2420,11 @@
       if (!existing) return;
       releaseGuestFromTile(r, c);
       releaseStaffFromTile(r, c);
-      const baseCost = BUILDINGS[existing.type].cost;
-      const upgradeBonus =
-        existing.type === "bobocabin" && getCabinVariant(existing) === "deluxe"
-          ? ECONOMY.cabin.deluxeUpgradeCost
-          : 0;
-      const refund = Math.floor((baseCost + upgradeBonus) * 0.5);
+      const totalCost =
+        existing.type === "bobocabin"
+          ? CABIN_TIERS[getCabinVariant(existing)].totalInvested
+          : BUILDINGS[existing.type].cost;
+      const refund = Math.floor(totalCost * 0.5);
       state.grid[r][c] = null;
       state.balance += refund;
 
@@ -2361,8 +2435,13 @@
       return;
     }
 
-    // Pilih kabin Standard yang sudah ada untuk membuka konfirmasi Upgrade ke Deluxe
-    if (existing && existing.type === "bobocabin" && getCabinVariant(existing) === "standard") {
+    // Pilih kabin yang belum maksimal untuk membuka konfirmasi Upgrade berjenjang
+    if (
+      existing &&
+      existing.type === "bobocabin" &&
+      CABIN_TIERS[getCabinVariant(existing)] &&
+      CABIN_TIERS[getCabinVariant(existing)].nextTier
+    ) {
       openUpgradeConfirm(r, c);
       return;
     }
@@ -2491,14 +2570,10 @@
     }
 
     const def = BUILDINGS[cell.type];
-    const isDeluxeCabin = def.isCabin && getCabinVariant(cell) === "deluxe";
-    const titleName = def.isCabin
-      ? isDeluxeCabin
-        ? "Bobocabin Deluxe"
-        : "Bobocabin Standard"
-      : def.name;
+    const cabinTier = def.isCabin ? CABIN_TIERS[getCabinVariant(cell)] : null;
+    const titleName = cabinTier ? cabinTier.label : def.name;
     let html = `<strong>${titleName}</strong><br/>`;
-    if (def.isCabin) {
+    if (def.isCabin && cabinTier) {
       let statusLabel = "Bersih & Kosong";
       if (cell.status === "occupied") statusLabel = "Sedang Dihuni Tamu";
       else if (cell.status === "dirty") statusLabel = "Kotor (Setelah Check-out)";
@@ -2509,11 +2584,11 @@
       const { pineDailyBonus, flowerStayBonus } = getCabinPlantBonuses(r, c);
       const facilityDailyBonus = getCabinFacilityBonus(r, c);
       const kitchenHourlyBonus = getKitchenHourlyBonus();
-      const baseCheckout = isDeluxeCabin ? ECONOMY.cabin.deluxeGuestPayment : GUEST_PAYMENT;
+      const baseCheckout = cabinTier.guestPayment;
       const totalCheckout = baseCheckout + flowerStayBonus;
       html += `Bayar Check-out: +${totalCheckout}`;
-      if (isDeluxeCabin) {
-        html += ` <span style="color:#ffe066">(Deluxe +${ECONOMY.cabin.deluxeIncomePerHour}/jam)</span>`;
+      if (cabinTier.id !== "standard") {
+        html += ` <span style="color:#ffe066">(${cabinTier.shortLabel} +${cabinTier.incomePerHour}/jam)</span>`;
       }
       if (flowerStayBonus > 0) {
         html += ` <span style="color:#ffb3ba">(Bunga +${flowerStayBonus}, maks. +${FLOWER_MAX_BONUS_PER_CABIN})</span>`;
@@ -2528,8 +2603,9 @@
         html += `<br/><span style="color:#8ce99a">Suasana Pinus: +${pineDailyBonus}/hari (maks. +${PINE_MAX_BONUS_PER_CABIN})</span>`;
       }
       html += `<br/>Perawatan: -${CABIN_DAILY_MAINTENANCE}/hari`;
-      if (!isDeluxeCabin) {
-        html += `<br/><span style="color:#f4c95d">Tap kabin untuk Upgrade ke Deluxe (${ECONOMY.cabin.deluxeUpgradeCost})</span>`;
+      if (cabinTier.nextTier) {
+        const nextDef = CABIN_TIERS[cabinTier.nextTier];
+        html += `<br/><span style="color:#f4c95d">Tap kabin untuk Upgrade ke ${nextDef.shortLabel} (${cabinTier.upgradeCost})</span>`;
       }
     } else if (cell.type === "pine") {
       const nearbyCabins = countAdjacentCabins(r, c);
@@ -2738,13 +2814,11 @@
         cell.stayProgress = Math.min(1, Math.max(0, 1 - g.stayTimer / g.stayDuration));
 
         if (g.stayTimer <= 0) {
-          // Check-out: bayar dasar (Standard / Deluxe) + bonus bunga sekitar + bonus Dapur (+5/jam selama ditempati)
+          // Check-out: bayar dasar (Standard / Deluxe / Hot Tub / Executive) + bonus bunga + bonus Dapur
           const { flowerStayBonus } = getCabinPlantBonuses(g.cabin.r, g.cabin.c);
           const kitchenStayBonus = Math.round(getKitchenHourlyBonus() * (g.stayDuration || 0));
-          const baseCheckout =
-            getCabinVariant(cell) === "deluxe"
-              ? ECONOMY.cabin.deluxeGuestPayment
-              : GUEST_PAYMENT;
+          const tierDef = CABIN_TIERS[getCabinVariant(cell)] || CABIN_TIERS.standard;
+          const baseCheckout = tierDef.guestPayment;
           const totalPayment = baseCheckout + flowerStayBonus + kitchenStayBonus;
 
           cell.status = "dirty";
@@ -3579,12 +3653,9 @@
   }
 
   function getCabinVariant(cell) {
-    if (
-      (cell.cabin && cell.cabin.type === "deluxe") ||
-      cell.cabinType === "deluxe" ||
-      cell.type === "deluxe"
-    ) {
-      return "deluxe";
+    const raw = (cell.cabin && cell.cabin.type) || cell.cabinType || cell.type || "standard";
+    if (raw === "executive" || raw === "deluxe_hottub" || raw === "deluxe") {
+      return raw;
     }
     return "standard";
   }
@@ -3666,19 +3737,23 @@
   }
 
   function createCabinMesh(variant) {
-    const isDeluxe = variant === "deluxe";
+    const isStandard = variant === "standard";
+    const isHotTub = variant === "deluxe_hottub";
+    const isExecutive = variant === "executive";
+    const isDeluxeFamily = !isStandard;
     const group = new THREE.Group();
+    const tex = threeState.textures || {};
 
     const darkMetalMat = new THREE.MeshStandardMaterial({
       color: 0x202328,
-      roughness: 0.62,
-      metalness: 0.34,
+      roughness: 0.6,
+      metalness: 0.36,
       flatShading: true,
     });
     const ribMetalMat = new THREE.MeshStandardMaterial({
-      color: 0x16181c,
-      roughness: 0.68,
-      metalness: 0.38,
+      color: 0x15171b,
+      roughness: 0.66,
+      metalness: 0.4,
     });
     const blackFrameMat = new THREE.MeshStandardMaterial({
       color: 0x17191d,
@@ -3690,8 +3765,9 @@
       roughness: 0.96,
     });
     const woodDeckMat = new THREE.MeshStandardMaterial({
-      color: 0x6f4d32,
-      roughness: 0.88,
+      map: tex.woodDeck || null,
+      color: tex.woodDeck ? 0xc2a182 : 0x6f4d32,
+      roughness: 0.86,
     });
     const benchWoodMat = new THREE.MeshStandardMaterial({
       color: 0xb36b2c,
@@ -3703,15 +3779,26 @@
       color: 0x5c7378,
       emissive: 0xffd54f,
       emissiveIntensity: 0.0,
-      roughness: 0.2,
-      metalness: 0.14,
+      roughness: 0.18,
+      metalness: 0.16,
     });
 
-    const baseWallColor = isDeluxe ? 0xcfa66a : 0xcca15c;
-    const dirtyWallColor = isDeluxe ? 0x8f734a : 0x8a6d42;
+    const baseWallColor = tex.woodVertical
+      ? isExecutive
+        ? 0xf0ddb8
+        : isHotTub
+          ? 0xf5e5c4
+          : isDeluxeFamily
+            ? 0xebd4aa
+            : 0xe6cb99
+      : isDeluxeFamily
+        ? 0xcfa66a
+        : 0xcca15c;
+    const dirtyWallColor = isDeluxeFamily ? 0x8f734a : 0x8a6d42;
     const wallMat = new THREE.MeshStandardMaterial({
+      map: tex.woodVertical || null,
       color: baseWallColor,
-      roughness: 0.84,
+      roughness: 0.82,
       flatShading: true,
     });
 
@@ -3721,7 +3808,7 @@
     let badgeY = 0.8;
     let roofTopY = 0.8;
 
-    if (!isDeluxe) {
+    if (isStandard) {
       // ==========================================================
       // BOBOCABIN STANDARD (Foto 1) — skala lebih ringkas dari Deluxe
       // Cangkang metal hitam asimetris miring + teras kayu dalam
@@ -4165,9 +4252,150 @@
       signTextBar.position.set(offsetX - 0.24, 0.27, zFront + 0.061);
       group.add(signTextBar);
 
+      if (isHotTub) {
+        // ==========================================================
+        // DELUXE CABIN HOT TUB (Galeri Resmi Bobocabin Cikole)
+        // Dek kayu privat + Hot Tub kotak berlapis kayu gelap & air biru hangat
+        // + payung teras gelap + pagar privasi bambu & tanaman hijau
+        // ==========================================================
+        const hottubDeck = new THREE.Mesh(
+          new THREE.BoxGeometry(0.46, 0.05, 0.64),
+          woodDeckMat
+        );
+        hottubDeck.position.set(0.43, 0.045, 0.06);
+        hottubDeck.castShadow = true;
+        hottubDeck.receiveShadow = true;
+        group.add(hottubDeck);
+
+        // Kotak Hot Tub berlapis kayu gelap + bibir putih keramik + air biru hangat berkilau
+        const tubWoodMat = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.78 });
+        const tubBody = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.17, 0.34), tubWoodMat);
+        tubBody.position.set(0.44, 0.15, 0.14);
+        tubBody.castShadow = true;
+        tubBody.receiveShadow = true;
+        group.add(tubBody);
+
+        const tubRim = new THREE.Mesh(
+          new THREE.BoxGeometry(0.3, 0.025, 0.32),
+          new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.25 })
+        );
+        tubRim.position.set(0.44, 0.24, 0.14);
+        group.add(tubRim);
+
+        const tubWater = new THREE.Mesh(
+          new THREE.BoxGeometry(0.24, 0.02, 0.26),
+          new THREE.MeshStandardMaterial({
+            color: 0x38bdf8,
+            emissive: 0x0ea5e9,
+            emissiveIntensity: 0.48,
+            roughness: 0.12,
+            metalness: 0.1,
+          })
+        );
+        tubWater.position.set(0.44, 0.246, 0.14);
+        group.add(tubWater);
+
+        // Payung teras gelap di samping hot tub
+        const umbPole = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.012, 0.014, 0.56, 6),
+          blackFrameMat
+        );
+        umbPole.position.set(0.48, 0.35, -0.14);
+        umbPole.castShadow = true;
+        group.add(umbPole);
+
+        const umbCanopy = new THREE.Mesh(
+          new THREE.ConeGeometry(0.24, 0.1, 8),
+          new THREE.MeshStandardMaterial({ color: 0x262b30, roughness: 0.72, flatShading: true })
+        );
+        umbCanopy.position.set(0.48, 0.64, -0.14);
+        umbCanopy.castShadow = true;
+        group.add(umbCanopy);
+
+        // Pagar privasi bambu/kayu + tanaman tropis di tepi kanan dek
+        const screenMat = new THREE.MeshStandardMaterial({ color: 0x8f6b3e, roughness: 0.88 });
+        const screen = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.32, 0.56), screenMat);
+        screen.position.set(0.65, 0.22, 0.08);
+        screen.castShadow = true;
+        group.add(screen);
+
+        const bushMat = new THREE.MeshStandardMaterial({ color: 0x2c6e42, roughness: 0.85, flatShading: true });
+        for (const bz of [-0.14, 0.28]) {
+          const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.08, 0), bushMat);
+          bush.position.set(0.61, 0.12, bz);
+          group.add(bush);
+        }
+      }
+
+      if (isExecutive) {
+        // ==========================================================
+        // EXECUTIVE CABIN (Galeri Resmi Bobocabin Cikole)
+        // Unit paling besar & megah dengan teras depan beratap,
+        // tiang kayu-besi, lampu cove hangat, & dek luas
+        // ==========================================================
+        group.scale.set(1.08, 1.1, 1.08);
+
+        // Teras depan beratap (covered entry porch) di sisi +Z
+        const execPorchDeck = new THREE.Mesh(
+          new THREE.BoxGeometry(0.76, 0.06, 0.28),
+          woodDeckMat
+        );
+        execPorchDeck.position.set(offsetX, 0.09, zFront + 0.14);
+        execPorchDeck.castShadow = true;
+        execPorchDeck.receiveShadow = true;
+        group.add(execPorchDeck);
+
+        // Kanopi atap depan Executive + 2 tiang penopang
+        const execRoofExt = new THREE.Mesh(
+          new THREE.BoxGeometry(0.76, 0.045, 0.32),
+          darkMetalMat
+        );
+        execRoofExt.position.set(offsetX, 0.72, zFront + 0.14);
+        execRoofExt.castShadow = true;
+        group.add(execRoofExt);
+
+        // Lampu cove hangat di bawah lis atap depan
+        const coveLight = new THREE.Mesh(
+          new THREE.BoxGeometry(0.66, 0.02, 0.025),
+          new THREE.MeshStandardMaterial({
+            color: 0xffefba,
+            emissive: 0xffcf56,
+            emissiveIntensity: 1.1,
+          })
+        );
+        coveLight.position.set(offsetX, 0.69, zFront + 0.27);
+        group.add(coveLight);
+
+        for (const px of [offsetX - 0.34, offsetX + 0.34]) {
+          const col = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.62, 0.036), blackFrameMat);
+          col.position.set(px, 0.4, zFront + 0.26);
+          col.castShadow = true;
+          group.add(col);
+        }
+
+        // Kursi santai kayu outdoor di teras depan Executive
+        const chair = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.14), benchWoodMat);
+        chair.position.set(offsetX + 0.14, 0.16, zFront + 0.16);
+        chair.castShadow = true;
+        group.add(chair);
+
+        // Aksen emblem emas kecil di puncak bubungan atap Executive
+        const crown = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.065, 0),
+          new THREE.MeshStandardMaterial({
+            color: 0xffe066,
+            emissive: 0xf4c95d,
+            emissiveIntensity: 0.6,
+            roughness: 0.3,
+          })
+        );
+        crown.position.set(offsetX, 1.03, 0);
+        group.add(crown);
+      }
+
       badgeX = 0.28;
-      badgeY = 0.94;
-      roofTopY = 0.97;
+      badgeY = isExecutive ? 1.02 : 0.94;
+      roofTopY = isExecutive ? 1.05 : 0.97;
     }
 
     // Indikator kabin kotor (lencana merah kecil di pojok atas)
@@ -4277,56 +4505,246 @@
 
   function createFacilityMesh(type) {
     const group = new THREE.Group();
+    const tex = threeState.textures || {};
 
     if (type === "path") {
+      // Dek Kayu Cikole: papan kayu bertekstur + tepi kayu + lampu bollard hitam rendah
       const deck = new THREE.Mesh(
-        new THREE.BoxGeometry(0.9, 0.06, 0.9),
-        new THREE.MeshStandardMaterial({ color: 0x9b6e4a, roughness: 0.9 })
+        new THREE.BoxGeometry(0.92, 0.06, 0.92),
+        new THREE.MeshStandardMaterial({
+          map: tex.woodDeck || null,
+          color: tex.woodDeck ? 0xd9bfa3 : 0x9b6e4a,
+          roughness: 0.86,
+        })
       );
       deck.position.y = 0.04;
       deck.receiveShadow = true;
       group.add(deck);
+
+      // Tiang tepi kayu kecil + lampu bollard hitam rendah khas jalur Cikole
+      const bollard = new THREE.Mesh(
+        new THREE.BoxGeometry(0.06, 0.2, 0.06),
+        new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.55, metalness: 0.35 })
+      );
+      bollard.position.set(0.37, 0.14, 0.37);
+      bollard.castShadow = true;
+      group.add(bollard);
+
+      const lens = new THREE.Mesh(
+        new THREE.BoxGeometry(0.064, 0.042, 0.064),
+        new THREE.MeshStandardMaterial({
+          color: 0xffefba,
+          emissive: 0xffcf56,
+          emissiveIntensity: 0.95,
+          roughness: 0.2,
+        })
+      );
+      lens.position.set(0.37, 0.21, 0.37);
+      group.add(lens);
     } else if (type === "campfire") {
-      // Lingkaran batu
-      const stoneMat = new THREE.MeshStandardMaterial({ color: 0x625a50, roughness: 0.95 });
-      for (let i = 0; i < 7; i++) {
-        const angle = (i / 7) * Math.PI * 2;
-        const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.08, 0), stoneMat);
-        stone.position.set(Math.cos(angle) * 0.25, 0.07, Math.sin(angle) * 0.25);
-        stone.castShadow = true;
-        stone.receiveShadow = true;
-        group.add(stone);
+      // ==========================================================
+      // API UNGGUN CIKOLE (Galeri Resmi)
+      // Plaza batu alam (crazy paving) + lingkaran bata merah + kayu bakar
+      // + 6 bangku batang kayu gelondongan + 4 tiang besi & lampu string lights
+      // ==========================================================
+      const plaza = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.48, 0.5, 0.045, 16),
+        new THREE.MeshStandardMaterial({
+          map: tex.crazyPaving || null,
+          color: tex.crazyPaving ? 0xd6d1c9 : 0x7c766d,
+          roughness: 0.92,
+        })
+      );
+      plaza.position.y = 0.025;
+      plaza.receiveShadow = true;
+      group.add(plaza);
+
+      // Lingkaran bata merah di tengah
+      const brickMat = new THREE.MeshStandardMaterial({
+        color: 0x9c422c,
+        roughness: 0.88,
+        flatShading: true,
+      });
+      const fireRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.18, 0.045, 6, 12),
+        brickMat
+      );
+      fireRing.rotation.x = Math.PI / 2;
+      fireRing.position.y = 0.07;
+      fireRing.castShadow = true;
+      fireRing.receiveShadow = true;
+      group.add(fireRing);
+
+      // 6 bangku batang kayu gelondongan mengitari api unggun
+      const stoolBarkMat = new THREE.MeshStandardMaterial({ color: 0x5c3c24, roughness: 0.92 });
+      const stoolTopMat = new THREE.MeshStandardMaterial({ color: 0xc8995d, roughness: 0.78 });
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + 0.25;
+        const sx = Math.cos(a) * 0.36;
+        const sz = Math.sin(a) * 0.36;
+        const stool = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.055, 0.062, 0.13, 7),
+          [stoolBarkMat, stoolTopMat, stoolBarkMat]
+        );
+        stool.position.set(sx, 0.11, sz);
+        stool.castShadow = true;
+        stool.receiveShadow = true;
+        group.add(stool);
+      }
+
+      // 4 tiang besi hitam sudut + lampu gantung hangat (string lights)
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.5, metalness: 0.4 });
+      const bulbMat = new THREE.MeshStandardMaterial({
+        color: 0xfff3c4,
+        emissive: 0xffd056,
+        emissiveIntensity: 1.25,
+        roughness: 0.2,
+      });
+      const poleCorners = [
+        [-0.4, -0.4],
+        [0.4, -0.4],
+        [0.4, 0.4],
+        [-0.4, 0.4],
+      ];
+      for (const [px, pz] of poleCorners) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.68, 6), poleMat);
+        pole.position.set(px, 0.36, pz);
+        pole.castShadow = true;
+        group.add(pole);
+      }
+      // Kabel & bola lampu gantung di 4 sisi atas
+      for (let i = 0; i < 4; i++) {
+        const [x1, z1] = poleCorners[i];
+        const [x2, z2] = poleCorners[(i + 1) % 4];
+        const wireLen = Math.hypot(x2 - x1, z2 - z1);
+        const wire = new THREE.Mesh(new THREE.BoxGeometry(wireLen, 0.008, 0.008), poleMat);
+        wire.position.set((x1 + x2) / 2, 0.67, (z1 + z2) / 2);
+        wire.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
+        group.add(wire);
+
+        for (const t of [0.28, 0.5, 0.72]) {
+          const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), bulbMat);
+          const sag = Math.sin(t * Math.PI) * 0.04;
+          bulb.position.set(x1 + (x2 - x1) * t, 0.66 - sag, z1 + (z2 - z1) * t);
+          group.add(bulb);
+        }
       }
 
       // Kayu bakar silang
       const logMat = new THREE.MeshStandardMaterial({ color: 0x4e3322, roughness: 0.95 });
-      const log1 = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.07), logMat);
-      log1.position.y = 0.07;
+      const log1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.055, 0.06), logMat);
+      log1.position.y = 0.08;
       log1.rotation.y = Math.PI / 4;
       group.add(log1);
-      const log2 = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.07), logMat);
-      log2.position.y = 0.07;
+      const log2 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.055, 0.06), logMat);
+      log2.position.y = 0.08;
       log2.rotation.y = -Math.PI / 4;
       group.add(log2);
 
       // Api unggun menyala
       const flame = new THREE.Mesh(
-        new THREE.ConeGeometry(0.14, 0.34, 6),
+        new THREE.ConeGeometry(0.12, 0.3, 6),
         new THREE.MeshStandardMaterial({
           color: 0xffb347,
           emissive: 0xff7b29,
-          emissiveIntensity: 1.1,
-          roughness: 0.4,
+          emissiveIntensity: 1.2,
+          roughness: 0.35,
         })
       );
-      flame.position.y = 0.23;
+      flame.position.y = 0.22;
       group.add(flame);
 
-      const fireLight = new THREE.PointLight(0xffb84d, 0.9, 4.2);
+      const fireLight = new THREE.PointLight(0xffb84d, 1.0, 4.6);
       fireLight.position.set(0, 0.55, 0);
       group.add(fireLight);
 
       group.userData = { kind: "campfire", flame, fireLight };
+    } else if (type === "playground") {
+      // ==========================================================
+      // PLAYGROUND ANAK CIKOLE (Galeri Resmi)
+      // Gundukan rumput hijau terang + perosotan merah + terowongan putih
+      // + ayunan ganda A-frame besi hitam
+      // ==========================================================
+      const turfPad = new THREE.Mesh(
+        new THREE.BoxGeometry(0.92, 0.045, 0.92),
+        new THREE.MeshStandardMaterial({ color: 0x2e8547, roughness: 0.88 })
+      );
+      turfPad.position.y = 0.025;
+      turfPad.receiveShadow = true;
+      group.add(turfPad);
+
+      // Gundukan rumput (turf mound) di sisi kiri
+      const mound = new THREE.Mesh(
+        new THREE.SphereGeometry(0.28, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52),
+        new THREE.MeshStandardMaterial({ color: 0x389c54, roughness: 0.86, flatShading: true })
+      );
+      mound.position.set(-0.18, 0.04, -0.08);
+      mound.scale.set(1.05, 0.82, 1.05);
+      mound.castShadow = true;
+      mound.receiveShadow = true;
+      group.add(mound);
+
+      // Terowongan merangkak putih menembus gundukan
+      const tunnel = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.085, 0.085, 0.26, 10, 1, true),
+        new THREE.MeshStandardMaterial({
+          color: 0xf1f5f9,
+          roughness: 0.45,
+          side: THREE.DoubleSide,
+        })
+      );
+      tunnel.rotation.z = Math.PI / 2;
+      tunnel.position.set(-0.18, 0.11, -0.02);
+      tunnel.castShadow = true;
+      group.add(tunnel);
+
+      // Perosotan merah meluncur dari puncak gundukan ke depan
+      const slideMat = new THREE.MeshStandardMaterial({
+        color: 0xd93829,
+        roughness: 0.35,
+        metalness: 0.08,
+      });
+      const slide = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.024, 0.38), slideMat);
+      slide.position.set(-0.18, 0.15, 0.2);
+      slide.rotation.x = 0.52;
+      slide.castShadow = true;
+      group.add(slide);
+
+      // Ayunan ganda A-frame besi hitam di sisi kanan (+X)
+      const swingFrameMat = new THREE.MeshStandardMaterial({
+        color: 0x1e2329,
+        roughness: 0.5,
+        metalness: 0.45,
+      });
+      const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.46, 6), swingFrameMat);
+      topBar.rotation.x = Math.PI / 2;
+      topBar.position.set(0.24, 0.44, 0);
+      topBar.castShadow = true;
+      group.add(topBar);
+
+      for (const sz of [-0.21, 0.21]) {
+        for (const tilt of [-0.26, 0.26]) {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.44, 6), swingFrameMat);
+          leg.position.set(0.24 + tilt * 0.35, 0.23, sz);
+          leg.rotation.z = tilt;
+          leg.castShadow = true;
+          group.add(leg);
+        }
+      }
+
+      // 2 dudukan ayunan oranye-merah tergantung
+      const seatMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
+      for (const sz of [-0.09, 0.09]) {
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.018, 0.11), seatMat);
+        seat.position.set(0.24, 0.16, sz);
+        seat.castShadow = true;
+        group.add(seat);
+        const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.28, 4), swingFrameMat);
+        rope.position.set(0.24, 0.3, sz);
+        group.add(rope);
+      }
+
+      group.userData = { kind: "playground" };
     } else if (type === "bbq") {
       const deck = new THREE.Mesh(
         new THREE.BoxGeometry(0.86, 0.06, 0.86),
@@ -5153,14 +5571,225 @@
     camera.position.set(16, 16, 16);
     camera.lookAt(0, 0, 0);
 
+    const maxAniso =
+      renderer.capabilities && renderer.capabilities.getMaxAnisotropy
+        ? Math.min(8, renderer.capabilities.getMaxAnisotropy())
+        : 4;
+
+    function makeCanvasTex(sizeW, sizeH, drawFn, repeatX = 1, repeatY = 1) {
+      const c = document.createElement("canvas");
+      c.width = sizeW;
+      c.height = sizeH;
+      const ctx = c.getContext("2d");
+      drawFn(ctx, sizeW, sizeH);
+      const tex = new THREE.CanvasTexture(c);
+      if ("colorSpace" in tex && THREE.SRGBColorSpace) {
+        tex.colorSpace = THREE.SRGBColorSpace;
+      } else if ("encoding" in tex && THREE.sRGBEncoding) {
+        tex.encoding = THREE.sRGBEncoding;
+      }
+      if (repeatX !== 1 || repeatY !== 1) {
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(repeatX, repeatY);
+      }
+      tex.anisotropy = maxAniso;
+      return tex;
+    }
+
+    const textures = {
+      pineSoil: makeCanvasTex(
+        256,
+        256,
+        (ctx, w, h) => {
+          const r = mulberry32(701);
+          ctx.fillStyle = "#6c4f39";
+          ctx.fillRect(0, 0, w, h);
+          // Lapisan tanah lembap & bercak organik
+          for (let i = 0; i < 420; i++) {
+            const x = r() * w;
+            const y = r() * h;
+            const rad = 2 + r() * 11;
+            ctx.fillStyle =
+              r() > 0.5 ? "rgba(74, 51, 35, 0.22)" : "rgba(132, 95, 64, 0.2)";
+            ctx.beginPath();
+            ctx.arc(x, y, rad, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          // Jarum pinus gugur cokelat kemerahan
+          ctx.lineWidth = 1.2;
+          for (let i = 0; i < 340; i++) {
+            const x = r() * w;
+            const y = r() * h;
+            const a = r() * Math.PI * 2;
+            const len = 5 + r() * 9;
+            ctx.strokeStyle =
+              r() > 0.4 ? "rgba(145, 86, 48, 0.45)" : "rgba(86, 52, 31, 0.45)";
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+            ctx.stroke();
+          }
+          // Kerikil halus
+          for (let i = 0; i < 90; i++) {
+            ctx.fillStyle = "rgba(176, 166, 152, 0.28)";
+            ctx.fillRect(r() * w, r() * h, 2.5, 2.5);
+          }
+        },
+        1,
+        1
+      ),
+      forestGrass: makeCanvasTex(
+        256,
+        256,
+        (ctx, w, h) => {
+          const r = mulberry32(909);
+          ctx.fillStyle = "#2f573b";
+          ctx.fillRect(0, 0, w, h);
+          for (let i = 0; i < 480; i++) {
+            const x = r() * w;
+            const y = r() * h;
+            const rad = 3 + r() * 13;
+            ctx.fillStyle =
+              r() > 0.55
+                ? "rgba(63, 114, 72, 0.25)"
+                : r() > 0.25
+                  ? "rgba(32, 62, 41, 0.28)"
+                  : "rgba(98, 74, 48, 0.14)";
+            ctx.beginPath();
+            ctx.arc(x, y, rad, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          // Helai rumput & pakis mikro
+          ctx.lineWidth = 1.1;
+          for (let i = 0; i < 280; i++) {
+            const x = r() * w;
+            const y = r() * h;
+            ctx.strokeStyle =
+              r() > 0.5 ? "rgba(92, 148, 92, 0.38)" : "rgba(42, 82, 50, 0.42)";
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + (r() - 0.5) * 6, y - 4 - r() * 6);
+            ctx.stroke();
+          }
+        },
+        1,
+        1
+      ),
+      outerForestFloor: makeCanvasTex(
+        256,
+        256,
+        (ctx, w, h) => {
+          const r = mulberry32(411);
+          ctx.fillStyle = "#1f3c2a";
+          ctx.fillRect(0, 0, w, h);
+          for (let i = 0; i < 360; i++) {
+            ctx.fillStyle =
+              r() > 0.5 ? "rgba(45, 86, 56, 0.26)" : "rgba(22, 44, 30, 0.35)";
+            ctx.beginPath();
+            ctx.arc(r() * w, r() * h, 4 + r() * 14, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          for (let i = 0; i < 160; i++) {
+            ctx.fillStyle = "rgba(110, 74, 44, 0.18)";
+            ctx.fillRect(r() * w, r() * h, 6, 2);
+          }
+        },
+        14,
+        14
+      ),
+      woodVertical: makeCanvasTex(256, 256, (ctx, w, h) => {
+        const r = mulberry32(212);
+        ctx.fillStyle = "#d4ad6d";
+        ctx.fillRect(0, 0, w, h);
+        const planks = 12;
+        const pw = w / planks;
+        for (let i = 0; i < planks; i++) {
+          const shade = (r() - 0.5) * 18;
+          ctx.fillStyle = `rgb(${212 + shade}, ${172 + shade * 0.8}, ${108 + shade * 0.6})`;
+          ctx.fillRect(i * pw, 0, pw, h);
+          // Celah papan vertikal
+          ctx.fillStyle = "rgba(68, 44, 24, 0.32)";
+          ctx.fillRect(i * pw, 0, 1.8, h);
+          // Serat kayu halus
+          ctx.strokeStyle = "rgba(118, 78, 42, 0.16)";
+          ctx.lineWidth = 1;
+          for (let g = 0; g < 6; g++) {
+            const gx = i * pw + 3 + r() * (pw - 5);
+            ctx.beginPath();
+            ctx.moveTo(gx, 0);
+            ctx.lineTo(gx + (r() - 0.5) * 2, h);
+            ctx.stroke();
+          }
+        }
+      }),
+      woodDeck: makeCanvasTex(256, 256, (ctx, w, h) => {
+        const r = mulberry32(313);
+        ctx.fillStyle = "#8c613d";
+        ctx.fillRect(0, 0, w, h);
+        const boards = 8;
+        const bh = h / boards;
+        for (let i = 0; i < boards; i++) {
+          const shade = (r() - 0.5) * 16;
+          ctx.fillStyle = `rgb(${144 + shade}, ${99 + shade * 0.7}, ${62 + shade * 0.5})`;
+          ctx.fillRect(0, i * bh, w, bh - 2);
+          ctx.fillStyle = "rgba(42, 26, 15, 0.55)";
+          ctx.fillRect(0, (i + 1) * bh - 2, w, 2);
+        }
+      }),
+      crazyPaving: makeCanvasTex(256, 256, (ctx, w, h) => {
+        const r = mulberry32(515);
+        ctx.fillStyle = "#6c6860";
+        ctx.fillRect(0, 0, w, h);
+        // Batu alam poligonal (crazy paving) khas plaza api unggun Cikole
+        const cells = 5;
+        const step = w / cells;
+        for (let y = 0; y < cells; y++) {
+          for (let x = 0; x < cells; x++) {
+            const tone = 118 + Math.floor(r() * 44);
+            ctx.fillStyle = `rgb(${tone + 6}, ${tone + 2}, ${tone - 6})`;
+            ctx.strokeStyle = "#48443e";
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            const ox = x * step + 4 + (r() - 0.5) * 6;
+            const oy = y * step + 4 + (r() - 0.5) * 6;
+            ctx.moveTo(ox, oy);
+            ctx.lineTo(ox + step - 8, oy + (r() - 0.5) * 8);
+            ctx.lineTo(ox + step - 6, oy + step - 8);
+            ctx.lineTo(ox + (r() - 0.5) * 6, oy + step - 6);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+      }),
+      bobocabinSign: makeCanvasTex(512, 224, (ctx, w, h) => {
+        // Papan hijau tua khas Bobocabin Cikole dengan huruf putih tegas
+        ctx.fillStyle = "#165c3b";
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = "rgba(255,255,255,0.22)";
+        ctx.lineWidth = 6;
+        ctx.strokeRect(10, 10, w - 20, h - 20);
+        ctx.fillStyle = "#f8fafc";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = "800 60px system-ui, -apple-system, sans-serif";
+        ctx.fillText("BOBOCABIN", w / 2, h * 0.39);
+        ctx.fillStyle = "#d9f3e4";
+        ctx.font = "700 40px system-ui, -apple-system, sans-serif";
+        ctx.fillText("CIKOLE", w / 2, h * 0.72);
+      }),
+    };
+    threeState.textures = textures;
+
     // Cahaya Ambient, Hemisphere, dan Directional dengan kontras lembut & bayangan HD
     const ambientLight = new THREE.AmbientLight(0xd9ebd9, 0.52);
     scene.add(ambientLight);
 
-    const hemiLight = new THREE.HemisphereLight(0xe4f3e4, 0x2c4230, 0.38);
+    const hemiLight = new THREE.HemisphereLight(0xe8f5e8, 0x2c4230, 0.42);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfff2d6, 0.95);
+    const dirLight = new THREE.DirectionalLight(0xfff2d6, 0.98);
     dirLight.position.set(12, 22, 9);
     dirLight.target.position.set(0, 0, 0.8);
     dirLight.castShadow = true;
@@ -5176,20 +5805,29 @@
     scene.add(dirLight);
     scene.add(dirLight.target);
 
-    // 1. Lantai Tanah Hutan Pinus (MeshStandardMaterial roughness sedang)
+    // 1. Lantai Tanah Hutan Pinus Cikole bertekstur HD
     const groundMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(56, 56),
-      new THREE.MeshStandardMaterial({ color: 0x1e3828, roughness: 0.82, metalness: 0.02 })
+      new THREE.MeshStandardMaterial({
+        map: textures.outerForestFloor,
+        roughness: 0.88,
+        metalness: 0.02,
+      })
     );
     groundMesh.rotation.x = -Math.PI / 2;
     groundMesh.position.y = -0.02;
     groundMesh.receiveShadow = true;
     scene.add(groundMesh);
 
-    // Bingkai tanah di sekitar grid 10x10
+    // Bingkai tanah jarum pinus di sekitar grid 10x10
     const clearingMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(GRID_SIZE + 0.65, 0.05, GRID_SIZE + 0.65),
-      new THREE.MeshStandardMaterial({ color: 0x523a29, roughness: 0.8, metalness: 0.02 })
+      new THREE.BoxGeometry(GRID_SIZE + 0.72, 0.05, GRID_SIZE + 0.72),
+      new THREE.MeshStandardMaterial({
+        map: textures.pineSoil,
+        color: 0xbba48e,
+        roughness: 0.86,
+        metalness: 0.02,
+      })
     );
     clearingMesh.position.y = -0.01;
     clearingMesh.receiveShadow = true;
@@ -5198,7 +5836,12 @@
     // Jalan masuk tanah dari sisi +Z menuju area grid
     const entranceMesh = new THREE.Mesh(
       new THREE.BoxGeometry(1.5, 0.04, 14),
-      new THREE.MeshStandardMaterial({ color: 0x624734, roughness: 0.8, metalness: 0.02 })
+      new THREE.MeshStandardMaterial({
+        map: textures.pineSoil,
+        color: 0xd0ba9f,
+        roughness: 0.85,
+        metalness: 0.02,
+      })
     );
     entranceMesh.position.set(0, -0.005, GRID_SIZE / 2 + 7);
     entranceMesh.receiveShadow = true;
@@ -5236,25 +5879,69 @@
     frontLine.position.set(0, 0.032, parkingZ - 0.74);
     parkingGroup.add(frontLine);
 
-    // Tiang gerbang kayu kecil di sisi pintu masuk resort
+    // Tiang gerbang kayu + lampu bollard hitam rendah khas Cikole di sisi pintu masuk
     const gatePostMat = new THREE.MeshStandardMaterial({ color: 0x5c3c26, roughness: 0.9 });
+    const bollardMat = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.55, metalness: 0.35 });
+    const bollardGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xffe8a3,
+      emissive: 0xffcf56,
+      emissiveIntensity: 0.9,
+      roughness: 0.25,
+    });
     for (const gx of [-1.05, 1.05]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.42, 0.11), gatePostMat);
       post.position.set(gx, 0.22, GRID_SIZE / 2 + 0.42);
       post.castShadow = true;
       parkingGroup.add(post);
+
+      // Lampu bollard hitam rendah di dekat tepi parkiran
+      const bollard = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.24, 0.075), bollardMat);
+      bollard.position.set(gx * 1.48, 0.12, GRID_SIZE / 2 + 0.55);
+      bollard.castShadow = true;
+      parkingGroup.add(bollard);
+
+      const bollardLens = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.08), bollardGlowMat);
+      bollardLens.position.set(gx * 1.48, 0.21, GRID_SIZE / 2 + 0.55);
+      parkingGroup.add(bollardLens);
     }
+
+    // Plang ikonik "BOBOCABIN CIKOLE" hijau tua berhuruf putih di sisi kanan gerbang
+    const signGroup = new THREE.Group();
+    const signPoleMat = new THREE.MeshStandardMaterial({ color: 0x1c2026, roughness: 0.55, metalness: 0.4 });
+    for (const px of [-0.42, 0.42]) {
+      const sPole = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.68, 0.05), signPoleMat);
+      sPole.position.set(px, 0.34, 0);
+      sPole.castShadow = true;
+      signGroup.add(sPole);
+    }
+    const signBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(1.12, 0.48, 0.06),
+      [
+        signPoleMat,
+        signPoleMat,
+        signPoleMat,
+        signPoleMat,
+        new THREE.MeshStandardMaterial({ map: textures.bobocabinSign, roughness: 0.55 }),
+        new THREE.MeshStandardMaterial({ color: 0x144e32, roughness: 0.65 }),
+      ]
+    );
+    signBoard.position.set(0, 0.64, 0);
+    signBoard.castShadow = true;
+    signGroup.add(signBoard);
+    signGroup.position.set(2.35, 0, GRID_SIZE / 2 + 0.42);
+    parkingGroup.add(signGroup);
+
     scene.add(parkingGroup);
 
-    // 2. Grid 10x10 sebagai mesh sederhana (MeshStandardMaterial roughness sedang)
+    // 2. Grid 10x10 bertekstur tanah jarum pinus & rumput hutan Cikole
     const tileGeo = new THREE.BoxGeometry(0.96, 0.06, 0.96);
     const dirtMats = [
-      new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.78, metalness: 0.02 }),
-      new THREE.MeshStandardMaterial({ color: 0x624734, roughness: 0.78, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ map: textures.pineSoil, color: 0xe6d6c3, roughness: 0.84, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ map: textures.pineSoil, color: 0xd5c2ad, roughness: 0.84, metalness: 0.02 }),
     ];
     const grassMats = [
-      new THREE.MeshStandardMaterial({ color: 0x2f533a, roughness: 0.78, metalness: 0.02 }),
-      new THREE.MeshStandardMaterial({ color: 0x2a4b34, roughness: 0.78, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ map: textures.forestGrass, color: 0xdff0df, roughness: 0.84, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ map: textures.forestGrass, color: 0xc8dec9, roughness: 0.84, metalness: 0.02 }),
     ];
 
     const gridGroup = new THREE.Group();
@@ -5282,7 +5969,7 @@
       : [gridHelper.material];
     for (const gm of gridMats) {
       gm.transparent = true;
-      gm.opacity = 0.2;
+      gm.opacity = 0.16;
     }
     scene.add(gridHelper);
 
@@ -5323,6 +6010,48 @@
     }
     const pineForest = createInstancedPineForest(treeSpecs);
     scene.add(pineForest);
+
+    // Semak pakis hijau Cikole via InstancedMesh (1 draw call, ringan & rimbun)
+    const fernPositions = [];
+    for (let i = 0; i < 240 && fernPositions.length < 110; i++) {
+      const fx = (rand() - 0.5) * 26;
+      const fz = (rand() - 0.5) * 26;
+      const insideGrid = Math.abs(fx) < GRID_SIZE / 2 + 0.55 && Math.abs(fz) < GRID_SIZE / 2 + 0.55;
+      const inEntrance = fz > GRID_SIZE / 2 + 0.3 && Math.abs(fx) < 1.5;
+      const inParking =
+        fz > GRID_SIZE / 2 + 0.2 && fz < GRID_SIZE / 2 + 3.0 && Math.abs(fx) < parkingW / 2 + 0.7;
+      if (insideGrid || inEntrance || inParking) continue;
+      fernPositions.push({
+        x: fx,
+        z: fz,
+        s: 0.55 + rand() * 0.65,
+        ry: rand() * Math.PI * 2,
+        hex: rand() > 0.5 ? 0x2d6a3e : 0x3b7d48,
+      });
+    }
+    if (fernPositions.length > 0) {
+      const fernGeo = new THREE.ConeGeometry(0.24, 0.24, 5);
+      const fernMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.85,
+        flatShading: true,
+      });
+      const fernInst = new THREE.InstancedMesh(fernGeo, fernMat, fernPositions.length);
+      const fDummy = new THREE.Object3D();
+      const fCol = new THREE.Color();
+      for (let i = 0; i < fernPositions.length; i++) {
+        const f = fernPositions[i];
+        fDummy.position.set(f.x, 0.08 * f.s, f.z);
+        fDummy.rotation.set(0, f.ry, 0);
+        fDummy.scale.set(f.s * 1.15, f.s * 0.75, f.s * 1.15);
+        fDummy.updateMatrix();
+        fernInst.setMatrixAt(i, fDummy.matrix);
+        fernInst.setColorAt(i, fCol.setHex(f.hex));
+      }
+      fernInst.instanceMatrix.needsUpdate = true;
+      if (fernInst.instanceColor) fernInst.instanceColor.needsUpdate = true;
+      scene.add(fernInst);
+    }
 
     // 4. Grup Dinamis (Jalur Tanah, Bangunan, Karakter, Mobil Parkir, Bara Api, Hover)
     const pathsGroup = new THREE.Group();
@@ -5489,10 +6218,10 @@
         // Update status visual kabin & api unggun
         const ud = entry.mesh.userData;
         if (ud && ud.kind === "cabin") {
-          const isDeluxeCabin = getCabinVariant(cell) === "deluxe";
+          const isPremiumCabin = getCabinVariant(cell) !== "standard";
           const isOccupied = cell.status === "occupied";
           const isDirty = cell.status === "dirty";
-          const isLit = !isDirty && (isOccupied || nightFactor > 0.22 || isDeluxeCabin);
+          const isLit = !isDirty && (isOccupied || nightFactor > 0.22 || isPremiumCabin);
 
           ud.wallMat.color.setHex(isDirty ? ud.dirtyWallColor : ud.baseWallColor);
           if (isDirty) {
@@ -5777,7 +6506,9 @@
 
     let valid = false;
     if (state.pendingAction && state.pendingAction.mode === "upgrade") {
-      valid = state.balance >= ECONOMY.cabin.deluxeUpgradeCost;
+      const curTier =
+        existing && existing.type === "bobocabin" ? CABIN_TIERS[getCabinVariant(existing)] : null;
+      valid = Boolean(curTier && curTier.nextTier && state.balance >= curTier.upgradeCost);
     } else if (!tool) {
       valid = true;
     } else if (tool === "demolish") {
@@ -6656,6 +7387,7 @@
       kitchen: `Biaya ${ECONOMY.facilities.kitchen.cost} · +${ECONOMY.facilities.kitchen.bonusPerHour}/jam`,
       reception: `Biaya ${ECONOMY.facilities.reception.cost} · Check-in cepat`,
       toilet: `Biaya ${ECONOMY.facilities.toilet.cost} · +${ECONOMY.facilities.toilet.bonusPerHour}/jam`,
+      playground: `Biaya ${ECONOMY.facilities.playground.cost} · +${ECONOMY.facilities.playground.bonusPerHour}/jam`,
       pine: `Biaya ${ECONOMY.plants.pine.cost} · +${ECONOMY.plants.pine.bonusPerCabin}/hr`,
       flower: `Biaya ${ECONOMY.plants.flower.cost} · +${ECONOMY.plants.flower.bonusPerCabin}/tamu`,
     };

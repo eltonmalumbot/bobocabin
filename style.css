@@ -1058,6 +1058,10 @@ body {
   );
 }
 
+.swatch-playground {
+  background: linear-gradient(135deg, #2e8b57 0 48%, #d9463e 48% 76%, #f8fafc 76% 100%);
+}
+
 .swatch-demolish {
   background: linear-gradient(135deg, #d96b52, #8c3424);
 }
