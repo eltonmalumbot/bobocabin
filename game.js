@@ -13,7 +13,7 @@
     dayDurationSec: 24, // 1 hari = 24 detik pada kecepatan 1x
     effectiveBonusHoursPerDay: 3, // jam efektif bonus fasilitas/hari agar seimbang
     manualCleanSeconds: 3,
-    winTotalProfit: 5000,
+    winTotalProfit: 20000,
     cabin: {
       cost: 250,
       incomePerHour: 10,
@@ -303,6 +303,7 @@
     dayIncome: 0,
     dayProfit: 0,
     gameStatus: "playing", // "playing" | "won" | "lost"
+    goalReached: false,
     lastDaySummary: null,
     speed: 1, // 0 = pause, 1 = normal, 2 = fast
     selectedTool: "bobocabin",
@@ -442,6 +443,7 @@
   const overlayDaysEl = document.getElementById("overlayDays");
   const overlayBalanceEl = document.getElementById("overlayBalance");
   const overlayProfitEl = document.getElementById("overlayProfit");
+  const continueGameBtn = document.getElementById("continueGameBtn");
   const restartGameBtn = document.getElementById("restartGameBtn");
   const toolButtons = Array.from(document.querySelectorAll(".tool-btn[data-tool]"));
   const cancelPlantBtn = document.getElementById("cancelPlantBtn");
@@ -1268,17 +1270,35 @@
 
     overlayCardEl.classList.remove("won", "lost");
     overlayCardEl.classList.add(status);
-    overlayBadgeEl.textContent = isWin ? "MENANG" : "KALAH";
-    overlayTitleEl.textContent = isWin ? "Selamat, Kamu Menang!" : "Resort Bangkrut!";
+    overlayBadgeEl.textContent = isWin ? "TARGET TERCAPAI" : "KALAH";
+    overlayTitleEl.textContent = isWin ? "Selamat, Target Tercapai!" : "Resort Bangkrut!";
     overlayDescEl.textContent = isWin
-      ? `Profit total Bobocabin Cikole mencapai target ${WIN_TOTAL_PROFIT.toLocaleString("id-ID")}!`
+      ? `Profit total Bobocabin Cikole mencapai ${WIN_TOTAL_PROFIT.toLocaleString("id-ID")}! Kamu tetap bisa melanjutkan membangun resort.`
       : "Saldo resort turun di bawah 0 setelah memotong gaji staf dan biaya perawatan.";
 
     overlayDaysEl.textContent = state.day;
     overlayBalanceEl.textContent = Math.round(state.balance).toLocaleString("id-ID");
     overlayProfitEl.textContent = `${state.profit >= 0 ? "+" : ""}${state.profit.toLocaleString("id-ID")}`;
 
+    if (continueGameBtn) {
+      continueGameBtn.classList.toggle("hidden", !isWin);
+    }
+    if (restartGameBtn) {
+      restartGameBtn.textContent = isWin ? "Mulai Baru" : "Main Lagi";
+    }
+
     gameOverOverlayEl.classList.remove("hidden");
+  }
+
+  function continueAfterGoal() {
+    state.goalReached = true;
+    state.gameStatus = "playing";
+    gameOverOverlayEl.classList.add("hidden");
+    if (goalBadgeEl) {
+      goalBadgeEl.textContent = `Target ${WIN_TOTAL_PROFIT.toLocaleString("id-ID")} ✓`;
+    }
+    updateHUD();
+    showToast(`Target ${WIN_TOTAL_PROFIT.toLocaleString("id-ID")} tercapai! Lanjutkan membangun resort.`);
   }
 
   function checkWinLose() {
@@ -1289,7 +1309,11 @@
       return true;
     }
 
-    if (state.profit >= WIN_TOTAL_PROFIT) {
+    if (!state.goalReached && state.profit >= WIN_TOTAL_PROFIT) {
+      state.goalReached = true;
+      if (goalBadgeEl) {
+        goalBadgeEl.textContent = `Target ${WIN_TOTAL_PROFIT.toLocaleString("id-ID")} ✓`;
+      }
       showEndGameOverlay("won");
       return true;
     }
@@ -1388,6 +1412,7 @@
         dayIncome: state.dayIncome,
         dayProfit: state.dayProfit,
         gameStatus: state.gameStatus,
+        goalReached: Boolean(state.goalReached),
         lastDaySummary: state.lastDaySummary,
         guestSpawnTimer: state.guestSpawnTimer,
         nextGuestId: state.nextGuestId,
@@ -1490,6 +1515,7 @@
     state.dayIncome = typeof data.dayIncome === "number" ? data.dayIncome : 0;
     state.dayProfit = typeof data.dayProfit === "number" ? data.dayProfit : 0;
     state.gameStatus = data.gameStatus || "playing";
+    state.goalReached = Boolean(data.goalReached || data.gameStatus === "won");
     state.lastDaySummary = data.lastDaySummary || null;
     state.guestSpawnTimer = typeof data.guestSpawnTimer === "number" ? data.guestSpawnTimer : 2.2;
     state.nextGuestId = typeof data.nextGuestId === "number" ? data.nextGuestId : 1;
@@ -1587,6 +1613,12 @@
       gameOverOverlayEl.classList.add("hidden");
     }
 
+    if (goalBadgeEl) {
+      goalBadgeEl.textContent = state.goalReached
+        ? `Target ${WIN_TOTAL_PROFIT.toLocaleString("id-ID")} ✓`
+        : `Target ${WIN_TOTAL_PROFIT.toLocaleString("id-ID")}`;
+    }
+
     updateHUD();
     updateStaffPanel();
     updateDailySummaryCard();
@@ -1604,7 +1636,11 @@
     state.dayIncome = 0;
     state.dayProfit = 0;
     state.gameStatus = "playing";
+    state.goalReached = false;
     state.lastDaySummary = null;
+    if (goalBadgeEl) {
+      goalBadgeEl.textContent = `Target ${WIN_TOTAL_PROFIT.toLocaleString("id-ID")}`;
+    }
     state.guests = [];
     state.staff = [];
     state.floatingTexts = [];
@@ -3417,10 +3453,14 @@
 
     if (!isDeluxe) {
       // ==========================================================
-      // BOBOCABIN STANDARD (Foto 1)
+      // BOBOCABIN STANDARD (Foto 1) — skala lebih ringkas dari Deluxe
       // Cangkang metal hitam asimetris miring + teras kayu dalam
       // + pintu kiri + dua jendela horizontal rendah di kanan
       // ==========================================================
+      const stdGroup = new THREE.Group();
+      stdGroup.scale.set(0.84, 0.84, 0.84);
+      group.add(stdGroup);
+
       const shellDepth = 0.72;
       const zBack = -0.36;
       const zFront = zBack + shellDepth; // +0.36
@@ -3433,7 +3473,7 @@
       );
       gravelPad.position.set(0, 0.015, 0.02);
       gravelPad.receiveShadow = true;
-      group.add(gravelPad);
+      stdGroup.add(gravelPad);
 
       // Profil luar asimetris (CCW: bawah-kiri -> bawah-kanan -> puncak -> atas-kiri)
       const outerShape = new THREE.Shape();
@@ -3460,7 +3500,7 @@
       shellMesh.position.z = zBack;
       shellMesh.castShadow = true;
       shellMesh.receiveShadow = true;
-      group.add(shellMesh);
+      stdGroup.add(shellMesh);
 
       // Panel kayu cokelat tua di dalam bibir overhang kanan agar terasa hangat
       const innerWalnutMat = new THREE.MeshStandardMaterial({
@@ -3489,7 +3529,7 @@
         innerWalnutMat
       );
       liningMesh.position.z = zRecess;
-      group.add(liningMesh);
+      stdGroup.add(liningMesh);
 
       // Isi badan kabin dari belakang hingga dinding depan yang menjorok (CCW)
       const bodyShape = new THREE.Shape();
@@ -3510,7 +3550,7 @@
       bodyMesh.position.z = zBack;
       bodyMesh.castShadow = true;
       bodyMesh.receiveShadow = true;
-      group.add(bodyMesh);
+      stdGroup.add(bodyMesh);
 
       // Penutup belakang metal hitam agar solid dari semua sudut (CCW)
       const backCapShape = new THREE.Shape();
@@ -3528,14 +3568,14 @@
       );
       backCap.position.z = zBack - 0.025;
       backCap.castShadow = true;
-      group.add(backCap);
+      stdGroup.add(backCap);
 
       // Rusuk gelombang metal vertikal di dinding kiri (-X)
       const leftRibGeo = new THREE.BoxGeometry(0.018, 0.5, 0.022);
       for (let i = 0; i < 8; i++) {
         const rib = new THREE.Mesh(leftRibGeo, ribMetalMat);
         rib.position.set(-0.376, 0.305, zBack + 0.06 + i * 0.086);
-        group.add(rib);
+        stdGroup.add(rib);
       }
 
       // Garis sambungan atap miring kanan-atas
@@ -3548,7 +3588,7 @@
         const rib = new THREE.Mesh(rightRibGeo, ribMetalMat);
         rib.position.set((0.16 + 0.4) / 2 + 0.008, (0.79 + 0.05) / 2, zBack + 0.09 + i * 0.13);
         rib.rotation.z = -slopeAngle;
-        group.add(rib);
+        stdGroup.add(rib);
       }
 
       // Teras kayu depan + anak tangga kiri
@@ -3558,7 +3598,7 @@
       );
       deck.position.set(0.01, 0.068, zRecess + 0.1);
       deck.receiveShadow = true;
-      group.add(deck);
+      stdGroup.add(deck);
 
       const step = new THREE.Mesh(
         new THREE.BoxGeometry(0.26, 0.032, 0.1),
@@ -3566,7 +3606,7 @@
       );
       step.position.set(-0.18, 0.042, zFront + 0.05);
       step.receiveShadow = true;
-      group.add(step);
+      stdGroup.add(step);
 
       // Pintu kayu kiri di dalam bingkai hitam
       const doorFrame = new THREE.Mesh(
@@ -3574,21 +3614,21 @@
         blackFrameMat
       );
       doorFrame.position.set(-0.22, 0.29, zRecess + 0.008);
-      group.add(doorFrame);
+      stdGroup.add(doorFrame);
 
       const doorPanel = new THREE.Mesh(
         new THREE.BoxGeometry(0.155, 0.4, 0.026),
         wallMat
       );
       doorPanel.position.set(-0.22, 0.285, zRecess + 0.012);
-      group.add(doorPanel);
+      stdGroup.add(doorPanel);
 
       const handle = new THREE.Mesh(
         new THREE.BoxGeometry(0.012, 0.045, 0.02),
         new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.3, metalness: 0.8 })
       );
       handle.position.set(-0.165, 0.24, zRecess + 0.03);
-      group.add(handle);
+      stdGroup.add(handle);
 
       // Panel nomor/kartu kecil di samping pintu
       const plaque = new THREE.Mesh(
@@ -3596,7 +3636,7 @@
         new THREE.MeshStandardMaterial({ color: 0x245e40, roughness: 0.6 })
       );
       plaque.position.set(-0.08, 0.31, zRecess + 0.01);
-      group.add(plaque);
+      stdGroup.add(plaque);
 
       // Dua jendela horizontal rendah khas Bobocabin Standard (Foto 1)
       const twinFrame = new THREE.Mesh(
@@ -3604,7 +3644,7 @@
         blackFrameMat
       );
       twinFrame.position.set(0.1, 0.195, zRecess + 0.01);
-      group.add(twinFrame);
+      stdGroup.add(twinFrame);
 
       for (const offsetX of [-0.095, 0.095]) {
         const pane = new THREE.Mesh(
@@ -3612,7 +3652,7 @@
           windowMat
         );
         pane.position.set(0.1 + offsetX, 0.195, zRecess + 0.015);
-        group.add(pane);
+        stdGroup.add(pane);
       }
 
       // Bangku kayu kecil di luar kanan depan
@@ -3622,7 +3662,7 @@
       );
       benchTop.position.set(0.35, 0.11, zFront + 0.06);
       benchTop.castShadow = true;
-      group.add(benchTop);
+      stdGroup.add(benchTop);
 
       for (const lx of [-0.06, 0.06]) {
         const leg = new THREE.Mesh(
@@ -3630,68 +3670,69 @@
           blackFrameMat
         );
         leg.position.set(0.35 + lx, 0.06, zFront + 0.06);
-        group.add(leg);
+        stdGroup.add(leg);
       }
 
-      badgeX = 0.25;
-      badgeY = 0.72;
-      roofTopY = 0.8;
+      badgeX = 0.22;
+      badgeY = 0.64;
+      roofTopY = 0.68;
     } else {
       // ==========================================================
-      // BOBOCABIN DELUXE (Foto 2)
+      // BOBOCABIN DELUXE (Foto 2) — lebih besar, tinggi, dan panjang
       // Kabin atap pelana memanjang di atas pondasi batu
       // + jendela panoramik besar di depan + pintu samping & kanopi
       // + teras kerikil dengan tangga & meja bangku kayu + plang nomor
       // ==========================================================
-      const bodyW = 0.52;
+      const bodyW = 0.7;
       const bodyHalfW = bodyW / 2;
-      const bodyDepth = 0.78;
-      const zBack = -0.39;
-      const zFront = zBack + bodyDepth; // +0.39
+      const bodyDepth = 0.94;
+      const offsetX = -0.1;
+      const zBack = -bodyDepth / 2; // -0.47
+      const zFront = bodyDepth / 2; // +0.47
 
       // Alas kerikil & dek samping kanan
       const patioPad = new THREE.Mesh(
-        new THREE.BoxGeometry(0.92, 0.028, 0.94),
+        new THREE.BoxGeometry(1.04, 0.03, 1.04),
         gravelMat
       );
-      patioPad.position.set(0.02, 0.014, 0.01);
+      patioPad.position.set(0.02, 0.015, 0.01);
       patioPad.receiveShadow = true;
       group.add(patioPad);
 
-      // Pondasi batu rustic di bawah kabin
+      // Pondasi batu rustic lebih tinggi & kokoh di bawah kabin Deluxe
       const stoneBaseMat = new THREE.MeshStandardMaterial({
         color: 0x7a7165,
         roughness: 0.96,
         flatShading: true,
       });
       const plinth = new THREE.Mesh(
-        new THREE.BoxGeometry(bodyW + 0.08, 0.1, bodyDepth + 0.08),
+        new THREE.BoxGeometry(bodyW + 0.08, 0.13, bodyDepth + 0.08),
         stoneBaseMat
       );
-      plinth.position.set(-0.08, 0.06, 0);
+      plinth.position.set(offsetX, 0.075, 0);
       plinth.castShadow = true;
       plinth.receiveShadow = true;
       group.add(plinth);
 
-      // Aksen batu-batu kecil di sisi depan & kanan pondasi
+      // Aksen batu-batu kecil di sisi depan pondasi
       const rockMat = new THREE.MeshStandardMaterial({
         color: 0x5c5347,
         roughness: 0.98,
         flatShading: true,
       });
-      for (let i = 0; i < 4; i++) {
-        const rockF = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.065, 0.03), rockMat);
-        rockF.position.set(-0.27 + i * 0.13, 0.055, bodyDepth / 2 + 0.045);
+      for (let i = 0; i < 5; i++) {
+        const rockF = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.035), rockMat);
+        rockF.position.set(offsetX - 0.28 + i * 0.14, 0.068, zFront + 0.048);
         group.add(rockF);
       }
 
-      // Badan utama atap pelana (gable) metal hitam (CCW)
+      // Badan utama atap pelana (gable) metal hitam lebih tinggi & lebar (CCW)
       const gableShape = new THREE.Shape();
-      gableShape.moveTo(-bodyHalfW, 0.11);
-      gableShape.lineTo(bodyHalfW, 0.11);
-      gableShape.lineTo(bodyHalfW, 0.56);
-      gableShape.lineTo(0, 0.72);
-      gableShape.lineTo(-bodyHalfW, 0.56);
+      gableShape.moveTo(-bodyHalfW, 0.14);
+      gableShape.lineTo(bodyHalfW, 0.14);
+      gableShape.lineTo(bodyHalfW, 0.72);
+      gableShape.lineTo(0, 0.94);
+      gableShape.lineTo(-bodyHalfW, 0.72);
       gableShape.closePath();
 
       const mainShell = new THREE.Mesh(
@@ -3701,80 +3742,80 @@
         }),
         darkMetalMat
       );
-      mainShell.position.set(-0.08, 0, zBack);
+      mainShell.position.set(offsetX, 0, zBack);
       mainShell.castShadow = true;
       mainShell.receiveShadow = true;
       group.add(mainShell);
 
       // Rusuk metal vertikal di kedua dinding panjang (+X dan -X)
-      const sideRibGeo = new THREE.BoxGeometry(0.015, 0.44, 0.02);
-      for (let i = 0; i < 8; i++) {
-        const rz = zBack + 0.06 + i * 0.095;
+      const sideRibGeo = new THREE.BoxGeometry(0.016, 0.56, 0.022);
+      for (let i = 0; i < 9; i++) {
+        const rz = zBack + 0.06 + i * 0.102;
         const ribR = new THREE.Mesh(sideRibGeo, ribMetalMat);
-        ribR.position.set(-0.08 + bodyHalfW + 0.006, 0.335, rz);
+        ribR.position.set(offsetX + bodyHalfW + 0.007, 0.43, rz);
         group.add(ribR);
         const ribL = new THREE.Mesh(sideRibGeo, ribMetalMat);
-        ribL.position.set(-0.08 - bodyHalfW - 0.006, 0.335, rz);
+        ribL.position.set(offsetX - bodyHalfW - 0.007, 0.43, rz);
         group.add(ribL);
       }
 
       // Garis lis bubungan atap tipis
       const ridge = new THREE.Mesh(
-        new THREE.BoxGeometry(0.036, 0.028, bodyDepth + 0.03),
+        new THREE.BoxGeometry(0.044, 0.032, bodyDepth + 0.04),
         blackFrameMat
       );
-      ridge.position.set(-0.08, 0.725, 0);
+      ridge.position.set(offsetX, 0.946, 0);
       group.add(ridge);
 
-      // Fasad depan kayu birch terang berbentuk gable (CCW, di dalam lis hitam)
+      // Fasad depan kayu birch hangat berbentuk gable (CCW, di dalam lis hitam)
       const facadeShape = new THREE.Shape();
-      facadeShape.moveTo(-bodyHalfW + 0.015, 0.125);
-      facadeShape.lineTo(bodyHalfW - 0.015, 0.125);
-      facadeShape.lineTo(bodyHalfW - 0.015, 0.552);
-      facadeShape.lineTo(0, 0.702);
-      facadeShape.lineTo(-bodyHalfW + 0.015, 0.552);
+      facadeShape.moveTo(-bodyHalfW + 0.018, 0.156);
+      facadeShape.lineTo(bodyHalfW - 0.018, 0.156);
+      facadeShape.lineTo(bodyHalfW - 0.018, 0.71);
+      facadeShape.lineTo(0, 0.918);
+      facadeShape.lineTo(-bodyHalfW + 0.018, 0.71);
       facadeShape.closePath();
 
       const frontFacade = new THREE.Mesh(
         new THREE.ExtrudeGeometry(facadeShape, {
-          depth: 0.022,
+          depth: 0.024,
           bevelEnabled: false,
         }),
         wallMat
       );
-      frontFacade.position.set(-0.08, 0, zFront - 0.008);
+      frontFacade.position.set(offsetX, 0, zFront - 0.008);
       frontFacade.receiveShadow = true;
       group.add(frontFacade);
 
       // Jendela panoramik BESAR di fasad depan (ikonik Foto 2)
       const winFrame = new THREE.Mesh(
-        new THREE.BoxGeometry(0.45, 0.285, 0.028),
+        new THREE.BoxGeometry(0.6, 0.36, 0.03),
         blackFrameMat
       );
-      winFrame.position.set(-0.08, 0.385, zFront + 0.012);
+      winFrame.position.set(offsetX, 0.49, zFront + 0.013);
       group.add(winFrame);
 
       const bigWin = new THREE.Mesh(
-        new THREE.BoxGeometry(0.415, 0.248, 0.032),
+        new THREE.BoxGeometry(0.555, 0.315, 0.034),
         windowMat
       );
-      bigWin.position.set(-0.08, 0.385, zFront + 0.018);
+      bigWin.position.set(offsetX, 0.49, zFront + 0.019);
       group.add(bigWin);
 
       // Pintu masuk hitam + kanopi kecil di dinding samping kanan (+X)
-      const sideDoorX = -0.08 + bodyHalfW + 0.01;
+      const sideDoorX = offsetX + bodyHalfW + 0.01;
       const sideDoor = new THREE.Mesh(
-        new THREE.BoxGeometry(0.026, 0.36, 0.16),
+        new THREE.BoxGeometry(0.028, 0.46, 0.19),
         blackFrameMat
       );
-      sideDoor.position.set(sideDoorX, 0.3, -0.02);
+      sideDoor.position.set(sideDoorX, 0.38, -0.02);
       group.add(sideDoor);
 
       const canopy = new THREE.Mesh(
-        new THREE.BoxGeometry(0.09, 0.018, 0.24),
+        new THREE.BoxGeometry(0.11, 0.022, 0.28),
         darkMetalMat
       );
-      canopy.position.set(sideDoorX + 0.03, 0.495, -0.02);
+      canopy.position.set(sideDoorX + 0.04, 0.625, -0.02);
       canopy.castShadow = true;
       group.add(canopy);
 
@@ -3785,78 +3826,78 @@
         emissiveIntensity: 0.3,
         roughness: 0.25,
       });
-      const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), porchLampMat);
-      lampBulb.position.set(sideDoorX + 0.035, 0.47, -0.02);
+      const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), porchLampMat);
+      lampBulb.position.set(sideDoorX + 0.045, 0.595, -0.02);
       group.add(lampBulb);
 
-      porchLight = new THREE.PointLight(0xffd266, 0, 2.5);
-      porchLight.position.set(sideDoorX + 0.14, 0.45, -0.02);
+      porchLight = new THREE.PointLight(0xffd266, 0, 2.8);
+      porchLight.position.set(sideDoorX + 0.16, 0.56, -0.02);
       group.add(porchLight);
 
       // Dua anak tangga kayu hangat menuju pintu samping
       const stepTop = new THREE.Mesh(
-        new THREE.BoxGeometry(0.11, 0.032, 0.22),
+        new THREE.BoxGeometry(0.12, 0.036, 0.25),
         benchWoodMat
       );
-      stepTop.position.set(sideDoorX + 0.06, 0.11, -0.02);
+      stepTop.position.set(sideDoorX + 0.065, 0.135, -0.02);
       stepTop.castShadow = true;
       stepTop.receiveShadow = true;
       group.add(stepTop);
 
       const stepLow = new THREE.Mesh(
-        new THREE.BoxGeometry(0.11, 0.03, 0.26),
+        new THREE.BoxGeometry(0.12, 0.034, 0.28),
         benchWoodMat
       );
-      stepLow.position.set(sideDoorX + 0.18, 0.045, 0.08);
+      stepLow.position.set(sideDoorX + 0.18, 0.052, 0.1);
       stepLow.castShadow = true;
       stepLow.receiveShadow = true;
       group.add(stepLow);
 
       // Meja bangku kayu outdoor di area kerikil kanan
       const tableTop = new THREE.Mesh(
-        new THREE.BoxGeometry(0.16, 0.022, 0.28),
+        new THREE.BoxGeometry(0.18, 0.024, 0.3),
         benchWoodMat
       );
-      tableTop.position.set(0.36, 0.125, -0.18);
+      tableTop.position.set(0.41, 0.135, -0.2);
       tableTop.castShadow = true;
       tableTop.receiveShadow = true;
       group.add(tableTop);
 
-      for (const lz of [-0.11, 0.11]) {
+      for (const lz of [-0.12, 0.12]) {
         const leg = new THREE.Mesh(
-          new THREE.BoxGeometry(0.13, 0.1, 0.02),
+          new THREE.BoxGeometry(0.14, 0.11, 0.022),
           blackFrameMat
         );
-        leg.position.set(0.36, 0.068, -0.18 + lz);
+        leg.position.set(0.41, 0.072, -0.2 + lz);
         group.add(leg);
       }
 
       // Plang nomor kabin hijau khas Bobocabin (seperti "Cabin 34" di Foto 2)
       const signPole = new THREE.Mesh(
-        new THREE.BoxGeometry(0.018, 0.22, 0.018),
+        new THREE.BoxGeometry(0.02, 0.25, 0.02),
         blackFrameMat
       );
-      signPole.position.set(-0.26, 0.13, zFront + 0.055);
+      signPole.position.set(offsetX - 0.24, 0.145, zFront + 0.06);
       group.add(signPole);
 
       const signBoard = new THREE.Mesh(
-        new THREE.BoxGeometry(0.09, 0.075, 0.014),
+        new THREE.BoxGeometry(0.1, 0.085, 0.016),
         new THREE.MeshStandardMaterial({ color: 0x1b6b43, roughness: 0.55 })
       );
-      signBoard.position.set(-0.26, 0.24, zFront + 0.055);
+      signBoard.position.set(offsetX - 0.24, 0.275, zFront + 0.06);
       signBoard.castShadow = true;
       group.add(signBoard);
 
       const signTextBar = new THREE.Mesh(
-        new THREE.BoxGeometry(0.048, 0.02, 0.018),
+        new THREE.BoxGeometry(0.054, 0.022, 0.02),
         new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 })
       );
-      signTextBar.position.set(-0.26, 0.235, zFront + 0.056);
+      signTextBar.position.set(offsetX - 0.24, 0.27, zFront + 0.061);
       group.add(signTextBar);
 
-      badgeX = 0.2;
-      badgeY = 0.72;
-      roofTopY = 0.74;
+      badgeX = 0.28;
+      badgeY = 0.94;
+      roofTopY = 0.97;
     }
 
     // Indikator kabin kotor (lencana merah kecil di pojok atas)
@@ -5835,6 +5876,12 @@
   for (const btn of hireRoleButtons) {
     btn.addEventListener("click", () => {
       hireStaff(btn.dataset.hireRole);
+    });
+  }
+
+  if (continueGameBtn) {
+    continueGameBtn.addEventListener("click", () => {
+      continueAfterGoal();
     });
   }
 

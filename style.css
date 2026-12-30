@@ -1382,6 +1382,38 @@ body {
   color: var(--mist-white);
 }
 
+.overlay-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.continue-btn {
+  width: 100%;
+  min-height: 44px;
+  border: none;
+  background: var(--warm-yellow);
+  color: var(--forest-deep);
+  font-size: 0.94rem;
+  font-weight: 700;
+  padding: 11px 16px;
+  border-radius: 11px;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+
+.continue-btn:hover {
+  filter: brightness(1.06);
+}
+
+.continue-btn:active {
+  transform: scale(0.98);
+}
+
+.continue-btn.hidden {
+  display: none;
+}
+
 .restart-btn {
   width: 100%;
   min-height: 44px;
@@ -1394,6 +1426,12 @@ body {
   border-radius: 11px;
   cursor: pointer;
   transition: filter 0.15s ease, transform 0.1s ease;
+}
+
+.overlay-card.won .restart-btn {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--mist-white);
+  border: 1px solid rgba(255, 255, 255, 0.18);
 }
 
 .restart-btn:hover {
