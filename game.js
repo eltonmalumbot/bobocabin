@@ -644,6 +644,7 @@
   const visitModeTitleEl = document.getElementById("visitModeTitle");
   const visitModeMetaEl = document.getElementById("visitModeMeta");
   const exitVisitBtn = document.getElementById("exitVisitBtn");
+  const musicToggleBtn = document.getElementById("musicToggleBtn");
   const audioToggleBtn = document.getElementById("audioToggleBtn");
   const photoModeBtn = document.getElementById("photoModeBtn");
   const exitPhotoModeBtn = document.getElementById("exitPhotoModeBtn");
@@ -1446,14 +1447,20 @@
   }
 
   // =========================================================================
-  // FASE 2: WEB AUDIO AMBIENCE (HUTAN & HUJAN) + SFX + MODE FOTO
+  // FASE 2 & THEME SONG: WEB AUDIO ("LEMBAH PINUS CIKOLE") + AMBIENCE + SFX
   // =========================================================================
   const AUDIO_MUTE_KEY = "bobocabin_audio_muted";
+  const MUSIC_MUTE_KEY = "bobocabin_music_muted";
   const audioState = {
     ctx: null,
     masterGain: null,
     breezeGain: null,
     rainGain: null,
+    bgmGain: null,
+    bgmFilter: null,
+    bgmTimer: null,
+    bgmStep: 0,
+    bgmNextTime: 0,
     muted: (() => {
       try {
         return window.localStorage.getItem(AUDIO_MUTE_KEY) === "1";
@@ -1461,16 +1468,266 @@
         return false;
       }
     })(),
+    musicMuted: (() => {
+      try {
+        return window.localStorage.getItem(MUSIC_MUTE_KEY) === "1";
+      } catch {
+        return false;
+      }
+    })(),
     initialized: false,
   };
 
+  // Konversi notasi MIDI ke frekuensi Hz
+  function midiToFreq(midi) {
+    return 440 * Math.pow(2, (midi - 69) / 12);
+  }
+
+  // Komposisi Asli: "Lembah Pinus Cikole" (G Major, 76 BPM, 16 bar loop)
+  // Progresi hangat ala akustik glamping pegunungan: Gmaj7 -> Em7 -> Cmaj7 -> D6 -> Bm7 -> Em7 -> Am7 -> D9sus4
+  const BGM_STEP_SEC = 60 / 76 / 2; // 1/8 note (~0.395 detik)
+  const BGM_CHORDS = [
+    // Bagian A (Bar 1-8)
+    { root: 43, arp: [55, 59, 62, 66, 62, 59, 62, 67] }, // Gmaj7
+    { root: 40, arp: [52, 55, 59, 62, 59, 55, 59, 64] }, // Em7
+    { root: 48, arp: [60, 64, 67, 71, 67, 64, 67, 72] }, // Cmaj7
+    { root: 50, arp: [57, 62, 66, 69, 66, 62, 64, 66] }, // D6
+    { root: 47, arp: [59, 62, 66, 69, 66, 62, 66, 71] }, // Bm7
+    { root: 40, arp: [52, 55, 59, 64, 59, 55, 59, 62] }, // Em7
+    { root: 45, arp: [57, 60, 64, 67, 64, 60, 64, 69] }, // Am7
+    { root: 50, arp: [57, 62, 64, 69, 66, 62, 60, 57] }, // D9sus4 -> D7
+    // Bagian B (Bar 9-16: lebih hangat & melayang)
+    { root: 48, arp: [60, 64, 67, 71, 67, 64, 67, 71] }, // Cmaj7
+    { root: 50, arp: [57, 62, 66, 69, 66, 62, 66, 69] }, // D6
+    { root: 47, arp: [59, 62, 66, 71, 66, 62, 66, 69] }, // Bm7
+    { root: 40, arp: [52, 55, 59, 64, 62, 59, 55, 59] }, // Em7
+    { root: 45, arp: [57, 60, 64, 67, 64, 60, 64, 67] }, // Am7
+    { root: 47, arp: [59, 62, 67, 71, 67, 62, 66, 62] }, // G/B
+    { root: 48, arp: [60, 64, 67, 72, 69, 66, 62, 66] }, // C -> D
+    { root: 43, arp: [55, 59, 62, 67, 66, 62, 59, 62] }, // Gmaj7 (resolusi lembut)
+  ];
+
+  // Melodi Suling / Flute Pegunungan Sunda (128 step = 16 bar x 8 step, null = istirahat)
+  const BGM_MELODY = [
+    // Bar 1 (Gmaj7)
+    71, null, 74, null, 76, null, 74, 71,
+    // Bar 2 (Em7)
+    67, null, null, 69, 71, null, null, null,
+    // Bar 3 (Cmaj7)
+    72, null, 71, null, 69, null, 67, null,
+    // Bar 4 (D6)
+    69, null, null, null, null, null, 67, 69,
+    // Bar 5 (Bm7)
+    71, null, 74, null, 78, null, 76, 74,
+    // Bar 6 (Em7)
+    76, null, null, 74, 71, null, null, null,
+    // Bar 7 (Am7)
+    72, null, 71, 69, 67, null, 69, 71,
+    // Bar 8 (D9sus4)
+    69, null, null, null, null, null, null, null,
+    // Bar 9 (Cmaj7 - Refrain hangat)
+    76, null, 79, null, 78, null, 76, 74,
+    // Bar 10 (D6)
+    74, null, null, 71, 74, null, null, null,
+    // Bar 11 (Bm7)
+    76, null, 74, null, 71, null, 74, null,
+    // Bar 12 (Em7)
+    71, null, null, null, null, null, 69, 71,
+    // Bar 13 (Am7)
+    72, null, 74, null, 76, null, 74, 72,
+    // Bar 14 (G/B)
+    71, null, 69, null, 67, null, 71, null,
+    // Bar 15 (C -> D)
+    69, null, 71, null, 74, null, 72, 69,
+    // Bar 16 (Gmaj7)
+    67, null, null, null, null, null, null, null,
+  ];
+
+  // Aksen Kalimba Kayu Lembut di beberapa ketukan
+  const BGM_KALIMBA = {
+    4: 79, 12: 74, 20: 76, 28: 78, 36: 81, 44: 79, 52: 76, 60: 74,
+    68: 83, 76: 81, 84: 78, 92: 79, 100: 76, 108: 79, 116: 81, 122: 79, 124: 74,
+  };
+
+  function playGuitarPluck(ctx, dest, time, midi, vel = 0.085) {
+    const freq = midiToFreq(midi);
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc1.type = "triangle";
+    osc1.frequency.setValueAtTime(freq, time);
+    osc2.type = "sine";
+    osc2.frequency.setValueAtTime(freq * 2, time);
+
+    const osc2Gain = ctx.createGain();
+    osc2Gain.gain.setValueAtTime(0.18, time);
+
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(1650, time);
+    filter.frequency.exponentialRampToValueAtTime(480, time + 0.55);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(vel, time + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0008, time + 0.85);
+
+    osc1.connect(filter);
+    osc2.connect(osc2Gain).connect(filter);
+    filter.connect(gain).connect(dest);
+
+    osc1.start(time);
+    osc2.start(time);
+    osc1.stop(time + 0.9);
+    osc2.stop(time + 0.9);
+  }
+
+  function playWarmPad(ctx, dest, time, rootMidi, durationSec) {
+    const freqs = [midiToFreq(rootMidi), midiToFreq(rootMidi + 7)];
+    for (let i = 0; i < freqs.length; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freqs[i], time);
+      const peak = i === 0 ? 0.055 : 0.032;
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(peak, time + 0.45);
+      gain.gain.setValueAtTime(peak * 0.85, time + durationSec - 0.55);
+      gain.gain.exponentialRampToValueAtTime(0.0005, time + durationSec);
+      osc.connect(gain).connect(dest);
+      osc.start(time);
+      osc.stop(time + durationSec + 0.05);
+    }
+  }
+
+  function playFluteNote(ctx, dest, time, midi, durationSec, vel = 0.075) {
+    const freq = midiToFreq(midi);
+    const osc = ctx.createOscillator();
+    const vib = ctx.createOscillator();
+    const vibGain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, time);
+
+    // Vibrato lembut khas suling bambu pegunungan
+    vib.type = "sine";
+    vib.frequency.setValueAtTime(5.1, time);
+    vibGain.gain.setValueAtTime(0.0, time);
+    vibGain.gain.linearRampToValueAtTime(3.2, time + 0.25);
+    vib.connect(vibGain).connect(osc.frequency);
+
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(2100, time);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(vel, time + 0.09);
+    gain.gain.setValueAtTime(vel * 0.86, time + Math.max(0.15, durationSec * 0.72));
+    gain.gain.exponentialRampToValueAtTime(0.0006, time + durationSec + 0.14);
+
+    osc.connect(filter).connect(gain).connect(dest);
+    osc.start(time);
+    vib.start(time);
+    osc.stop(time + durationSec + 0.18);
+    vib.stop(time + durationSec + 0.18);
+  }
+
+  function playKalimbaNote(ctx, dest, time, midi, vel = 0.045) {
+    const freq = midiToFreq(midi);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, time);
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(vel, time + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0005, time + 0.95);
+    osc.connect(gain).connect(dest);
+    osc.start(time);
+    osc.stop(time + 1.0);
+  }
+
+  function scheduleBgmStep(stepIdx, time) {
+    const ctx = audioState.ctx;
+    const dest = audioState.bgmFilter;
+    if (!ctx || !dest) return;
+
+    const totalSteps = BGM_CHORDS.length * 8;
+    const s = stepIdx % totalSteps;
+    const barIdx = Math.floor(s / 8);
+    const beatInBar = s % 8;
+    const chord = BGM_CHORDS[barIdx];
+    const nightFactor = typeof getNightFactor === "function" ? getNightFactor() : 0;
+
+    // 1. Pad hangat tiap awal bar
+    if (beatInBar === 0) {
+      playWarmPad(ctx, dest, time, chord.root, BGM_STEP_SEC * 8);
+    }
+
+    // 2. Petikan gitar akustik lembut di setiap 1/8 ketukan
+    const arpMidi = chord.arp[beatInBar];
+    if (arpMidi) {
+      const accent = beatInBar === 0 ? 0.095 : beatInBar === 4 ? 0.075 : 0.058;
+      playGuitarPluck(ctx, dest, time, arpMidi, accent);
+    }
+
+    // 3. Melodi suling pegunungan (sedikit lebih tenang di malam hari)
+    const melMidi = BGM_MELODY[s];
+    if (melMidi !== null && melMidi !== undefined) {
+      let holdSteps = 1;
+      while (holdSteps < 6 && BGM_MELODY[(s + holdSteps) % totalSteps] === null) {
+        holdSteps++;
+      }
+      const melDur = Math.min(holdSteps, 4) * BGM_STEP_SEC * 0.92;
+      const melVel = nightFactor > 0.45 ? 0.058 : 0.078;
+      playFluteNote(ctx, dest, time, melMidi, melDur, melVel);
+    }
+
+    // 4. Kilau kalimba kayu lembut (lebih menonjol saat sore & malam)
+    const kalMidi = BGM_KALIMBA[s];
+    if (kalMidi) {
+      const kalVel = nightFactor > 0.35 ? 0.058 : 0.036;
+      playKalimbaNote(ctx, dest, time, kalMidi, kalVel);
+    }
+  }
+
+  function startBgmScheduler() {
+    if (audioState.bgmTimer || !audioState.ctx) return;
+    audioState.bgmNextTime = audioState.ctx.currentTime + 0.08;
+    audioState.bgmTimer = window.setInterval(() => {
+      if (!audioState.ctx || audioState.ctx.state !== "running") return;
+      if (audioState.muted || audioState.musicMuted) {
+        audioState.bgmNextTime = audioState.ctx.currentTime + 0.08;
+        return;
+      }
+      const lookAhead = 0.25;
+      if (audioState.bgmNextTime < audioState.ctx.currentTime - 0.5) {
+        audioState.bgmNextTime = audioState.ctx.currentTime + 0.05;
+      }
+      while (audioState.bgmNextTime < audioState.ctx.currentTime + lookAhead) {
+        scheduleBgmStep(audioState.bgmStep, audioState.bgmNextTime);
+        audioState.bgmStep = (audioState.bgmStep + 1) % (BGM_CHORDS.length * 8);
+        audioState.bgmNextTime += BGM_STEP_SEC;
+      }
+    }, 80);
+  }
+
   function updateAudioButtonUI() {
-    if (!audioToggleBtn) return;
-    audioToggleBtn.textContent = audioState.muted ? "🔇" : "🔊";
-    audioToggleBtn.classList.toggle("muted", audioState.muted);
-    audioToggleBtn.title = audioState.muted
-      ? "Suara dibisukan (klik untuk aktifkan)"
-      : "Suara aktif (klik untuk bisukan)";
+    if (audioToggleBtn) {
+      audioToggleBtn.textContent = audioState.muted ? "🔇" : "🔊";
+      audioToggleBtn.classList.toggle("muted", audioState.muted);
+      audioToggleBtn.title = audioState.muted
+        ? "Suara dibisukan (klik untuk aktifkan)"
+        : "Suara aktif (klik untuk bisukan)";
+    }
+    if (musicToggleBtn) {
+      const off = audioState.muted || audioState.musicMuted;
+      musicToggleBtn.textContent = off ? "🎵" : "🎵";
+      musicToggleBtn.classList.toggle("muted", off);
+      musicToggleBtn.title = audioState.musicMuted
+        ? "Theme Song dimatikan (klik untuk putar)"
+        : "Theme Song 'Lembah Pinus Cikole' aktif (klik untuk matikan)";
+    }
   }
 
   function ensureAudioContext() {
@@ -1486,7 +1743,7 @@
     try {
       const ctx = new AudioCtx();
       const masterGain = ctx.createGain();
-      masterGain.gain.value = audioState.muted ? 0 : 0.45;
+      masterGain.gain.value = audioState.muted ? 0 : 0.48;
       masterGain.connect(ctx.destination);
 
       // Buffer noise lembut 2 detik untuk suara angin hutan & hujan
@@ -1509,7 +1766,7 @@
       breezeFilter.type = "lowpass";
       breezeFilter.frequency.value = 340;
       const breezeGain = ctx.createGain();
-      breezeGain.gain.value = 0.12;
+      breezeGain.gain.value = 0.09;
       breezeSrc.connect(breezeFilter).connect(breezeGain).connect(masterGain);
       breezeSrc.start();
 
@@ -1522,15 +1779,41 @@
       rainFilter.frequency.value = 1150;
       rainFilter.Q.value = 0.7;
       const rainGain = ctx.createGain();
-      rainGain.gain.value = state.weather === "rain" ? 0.28 : 0.0;
+      rainGain.gain.value = state.weather === "rain" ? 0.24 : 0.0;
       rainSrc.connect(rainFilter).connect(rainGain).connect(masterGain);
       rainSrc.start();
+
+      // 3. Bus Theme Song "Lembah Pinus Cikole" dengan filter hangat + echo lembah lembut
+      const bgmFilter = ctx.createBiquadFilter();
+      bgmFilter.type = "lowpass";
+      bgmFilter.frequency.value = 2800;
+
+      const bgmGain = ctx.createGain();
+      bgmGain.gain.value = audioState.musicMuted ? 0 : 0.85;
+
+      const echoDelay = ctx.createDelay(1.0);
+      echoDelay.delayTime.value = 0.34;
+      const echoFeedback = ctx.createGain();
+      echoFeedback.gain.value = 0.26;
+      const echoFilter = ctx.createBiquadFilter();
+      echoFilter.type = "lowpass";
+      echoFilter.frequency.value = 1400;
+      const echoWet = ctx.createGain();
+      echoWet.gain.value = 0.28;
+
+      bgmFilter.connect(bgmGain).connect(masterGain);
+      bgmFilter.connect(echoDelay);
+      echoDelay.connect(echoFilter).connect(echoFeedback).connect(echoDelay);
+      echoFilter.connect(echoWet).connect(bgmGain);
 
       audioState.ctx = ctx;
       audioState.masterGain = masterGain;
       audioState.breezeGain = breezeGain;
       audioState.rainGain = rainGain;
+      audioState.bgmGain = bgmGain;
+      audioState.bgmFilter = bgmFilter;
       audioState.initialized = true;
+      startBgmScheduler();
     } catch {
       // Abaikan jika browser memblokir Web Audio
     }
@@ -1539,10 +1822,19 @@
   function updateAudioAmbience() {
     if (!audioState.initialized || !audioState.ctx) return;
     const now = audioState.ctx.currentTime;
-    const targetMaster = audioState.muted ? 0 : 0.45;
+    const targetMaster = audioState.muted ? 0 : 0.48;
     audioState.masterGain.gain.setTargetAtTime(targetMaster, now, 0.18);
-    const targetRain = state.weather === "rain" ? 0.28 : 0.0;
+    const targetRain = state.weather === "rain" ? 0.24 : 0.0;
     audioState.rainGain.gain.setTargetAtTime(targetRain, now, 0.5);
+    if (audioState.bgmGain) {
+      const targetBgm = audioState.musicMuted ? 0 : 0.85;
+      audioState.bgmGain.gain.setTargetAtTime(targetBgm, now, 0.25);
+    }
+    if (audioState.bgmFilter) {
+      const nightFactor = typeof getNightFactor === "function" ? getNightFactor() : 0;
+      const targetCut = nightFactor > 0.35 ? 1950 : 2850;
+      audioState.bgmFilter.frequency.setTargetAtTime(targetCut, now, 0.8);
+    }
   }
 
   function toggleAudioMute() {
@@ -1555,7 +1847,30 @@
     }
     updateAudioAmbience();
     updateAudioButtonUI();
-    showToast(audioState.muted ? "🔇 Suara dibisukan" : "🔊 Suara hutan Cikole aktif");
+    showToast(audioState.muted ? "🔇 Semua suara dibisukan" : "🔊 Suara & musik Cikole aktif");
+  }
+
+  function toggleMusicMute() {
+    audioState.musicMuted = !audioState.musicMuted;
+    try {
+      window.localStorage.setItem(MUSIC_MUTE_KEY, audioState.musicMuted ? "1" : "0");
+    } catch {}
+    if (!audioState.musicMuted) {
+      if (audioState.muted) {
+        audioState.muted = false;
+        try {
+          window.localStorage.setItem(AUDIO_MUTE_KEY, "0");
+        } catch {}
+      }
+      ensureAudioContext();
+    }
+    updateAudioAmbience();
+    updateAudioButtonUI();
+    showToast(
+      audioState.musicMuted
+        ? "🎵 Theme Song dimatikan"
+        : "🎵 Memutar Theme Song: Lembah Pinus Cikole"
+    );
   }
 
   function playSfx(kind) {
@@ -8470,6 +8785,9 @@
     restartGame();
   });
 
+  if (musicToggleBtn) {
+    musicToggleBtn.addEventListener("click", () => toggleMusicMute());
+  }
   if (audioToggleBtn) {
     audioToggleBtn.addEventListener("click", () => toggleAudioMute());
   }
