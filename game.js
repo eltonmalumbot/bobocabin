@@ -175,7 +175,7 @@
   // =========================================================================
   // KONFIGURASI & PALET WARNA BOBOCABIN CIKOLE
   // =========================================================================
-  const GRID_SIZE = 10;
+  const GRID_SIZE = 18;
   const INITIAL_BALANCE = ECONOMY.startingBalance;
   const DAY_DURATION_SEC = ECONOMY.dayDurationSec;
   const GUEST_PAYMENT = ECONOMY.cabin.guestPayment;
@@ -595,8 +595,8 @@
     floatingEls: new Map(),
     nextFloatId: 1,
     targetZoom: 1,
-    minZoom: 0.65,
-    maxZoom: 2.4,
+    minZoom: 0.42,
+    maxZoom: 2.5,
     panX: 0,
     panZ: 0,
     targetPanX: 0,
@@ -937,7 +937,7 @@
     if (threeState.initialized && threeState.renderer && threeState.camera) {
       const aspect = width / Math.max(1, height);
       // Pastikan seluruh grid isometrik 10x10 muat baik di portrait maupun landscape
-      const frustumSize = Math.max(13.8, 15.6 / Math.max(0.35, aspect));
+      const frustumSize = Math.max(17.5, 19.8 / Math.max(0.35, aspect));
       threeState.camera.left = (-frustumSize * aspect) / 2;
       threeState.camera.right = (frustumSize * aspect) / 2;
       threeState.camera.top = frustumSize / 2;
@@ -2434,10 +2434,13 @@
 
   function applySavePayload(data, options = {}) {
     closeBuildConfirm();
-    if (!data || !Array.isArray(data.grid) || data.grid.length !== GRID_SIZE) {
+    if (!data || !Array.isArray(data.grid) || data.grid.length < 4 || data.grid.length > GRID_SIZE) {
       if (!options.silent) showToast("Format data simpanan tidak valid.", true);
       return false;
     }
+
+    const oldGridSize = data.grid.length;
+    const gridOffset = Math.floor((GRID_SIZE - oldGridSize) / 2);
 
     state.balance = typeof data.balance === "number" ? data.balance : INITIAL_BALANCE;
     state.day = typeof data.day === "number" ? data.day : 1;
@@ -2475,10 +2478,15 @@
       ...(data.roleCounters || {}),
     };
 
-    // Pulihkan grid kabin & bangunan
+    // Pulihkan grid kabin & bangunan (otomatis pusatkan simpanan lama 10x10 ke 18x18)
     for (let r = 0; r < GRID_SIZE; r++) {
       for (let c = 0; c < GRID_SIZE; c++) {
-        const savedCell = data.grid[r] ? data.grid[r][c] : null;
+        const srcR = r - gridOffset;
+        const srcC = c - gridOffset;
+        const savedCell =
+          srcR >= 0 && srcR < oldGridSize && srcC >= 0 && srcC < oldGridSize && data.grid[srcR]
+            ? data.grid[srcR][srcC]
+            : null;
         const restoredCabinVariant =
           (savedCell && savedCell.cabin && savedCell.cabin.type) ||
           (savedCell && savedCell.cabinType) ||
@@ -2528,10 +2536,11 @@
       }
     }
 
-    // Pulihkan staf
+    // Pulihkan staf (geser referensi kabin jika migrasi dari grid lama)
     state.staff = Array.isArray(data.staff)
       ? data.staff.map((s) => ({
           ...s,
+          cabin: s.cabin ? { r: s.cabin.r + gridOffset, c: s.cabin.c + gridOffset } : null,
           bobPhase: Math.random() * Math.PI * 2,
         }))
       : [];
@@ -2540,6 +2549,7 @@
     state.guests = Array.isArray(data.guests)
       ? data.guests.map((g) => ({
           ...g,
+          cabin: g.cabin ? { r: g.cabin.r + gridOffset, c: g.cabin.c + gridOffset } : null,
           bobPhase: Math.random() * Math.PI * 2,
         }))
       : [];
@@ -4370,6 +4380,53 @@
     };
   }
 
+  // Elevasi medan pegunungan Cikole: datar di gerbang/parkiran (+Z), naik berbukit ke belakang (-Z) & sisi pegunungan
+  function getTerrainElevation(x, z) {
+    const half = GRID_SIZE / 2;
+    // Masker datar mulus untuk area gerbang & parkiran depan (+Z)
+    const gateMaskZ = Math.max(0, Math.min(1, (half - 0.8 - z) / 3.8));
+    const gateLaneX = Math.max(0, Math.min(1, (Math.abs(x) - 4.4) / 3.5));
+    const entranceFlatMask = Math.max(gateMaskZ, gateLaneX * (z < half + 3.2 ? 0.55 : 0.25));
+
+    // Kemiringan lereng gunung utama (naik ke arah -Z & sedikit ke -X)
+    const northSlope = Math.max(0, (half - z) / GRID_SIZE) * 1.38;
+    const westRidge = Math.max(0, (-x + 2) / (GRID_SIZE * 1.3)) * 0.42;
+    const valleyBowl = Math.pow(Math.abs(x) / half, 1.8) * 0.52;
+
+    // Kontur perbukitan organik multi-frekuensi
+    const undulation =
+      Math.sin(x * 0.29 + 0.7) * Math.cos(z * 0.26 - 0.4) * 0.34 +
+      Math.sin((x + z) * 0.19) * 0.22 +
+      Math.cos((x - z) * 0.37) * 0.11;
+
+    let h = Math.max(0, (northSlope + westRidge + valleyBowl + undulation) * entranceFlatMask);
+
+    // Di luar grid bangunan: pegunungan tinggi mengelilingi sisi belakang (-Z) & samping (-X/+X)
+    const outX = Math.max(0, Math.abs(x) - (half + 0.7));
+    const outZBack = Math.max(0, -(z + half + 0.7));
+    const outZFront = Math.max(0, z - (half + 4.8));
+    if (outX > 0 || outZBack > 0) {
+      const distOut = Math.hypot(outX, outZBack);
+      const frontGuard = Math.max(0, Math.min(1, (half + 2.5 - z) / 10));
+      const ridgeNoise =
+        0.72 +
+        0.38 * Math.sin(x * 0.16 + 1.1) * Math.cos(z * 0.15 - 0.6) +
+        0.24 * Math.sin(x * 0.31 - z * 0.23);
+      const mountainRise = Math.pow(distOut, 1.24) * 0.34 * ridgeNoise * frontGuard;
+      h += mountainRise;
+    }
+    if (outZFront > 0) {
+      // Turun lembut di lembah depan agar kamera isometrik tetap lapang
+      h = Math.max(-0.4, h - outZFront * 0.04);
+    }
+    return h;
+  }
+
+  function getTileElevation(r, c) {
+    const pos = tileToWorld(r, c);
+    return getTerrainElevation(pos.x, pos.z);
+  }
+
   function pixelToWorld(px, py) {
     const tileSize = Math.max(1, state.board.tileSize || 48);
     const centerX = state.board.x + state.board.size / 2;
@@ -4428,9 +4485,10 @@
       const t = treeSpecs[i];
       const sx = t.scaleR;
       const sy = t.scaleH;
+      const groundY = t.y || 0;
 
-      // Batang pohon
-      dummy.position.set(t.x, 0.225 * sy, t.z);
+      // Batang pohon mengikuti elevasi lereng gunung
+      dummy.position.set(t.x, groundY + 0.225 * sy, t.z);
       dummy.rotation.set(0, t.rotY, 0);
       dummy.scale.set(sx, sy, sx);
       dummy.updateMatrix();
@@ -4440,7 +4498,7 @@
 
       // 3 lapis daun pinus low-poly
       for (let layer = 0; layer < tierInsts.length; layer++) {
-        dummy.position.set(t.x, tierConfigs[layer].baseY * sy, t.z);
+        dummy.position.set(t.x, groundY + tierConfigs[layer].baseY * sy, t.z);
         dummy.rotation.set(0, t.rotY + layer * 0.45, 0);
         dummy.scale.set(sx, sy, sx);
         dummy.updateMatrix();
@@ -6312,21 +6370,21 @@
     scene.background = new THREE.Color(0x162b1f);
     scene.fog = new THREE.FogExp2(0x1a3224, 0.013);
 
-    // Kamera Ortografis Isometrik
+    // Kamera Ortografis Isometrik (diperluas untuk lahan pegunungan 3x lebih luas)
     const width = window.innerWidth;
     const height = window.innerHeight;
     const aspect = width / Math.max(1, height);
-    const frustumSize = Math.max(13.8, 15.6 / Math.max(0.35, aspect));
+    const frustumSize = Math.max(17.5, 19.8 / Math.max(0.35, aspect));
     const camera = new THREE.OrthographicCamera(
       (-frustumSize * aspect) / 2,
       (frustumSize * aspect) / 2,
       frustumSize / 2,
       -frustumSize / 2,
       0.1,
-      100
+      160
     );
-    camera.position.set(16, 16, 16);
-    camera.lookAt(0, 0, 0);
+    camera.position.set(24, 24, 24);
+    camera.lookAt(0, 0.5, 0);
 
     const maxAniso =
       renderer.capabilities && renderer.capabilities.getMaxAnisotropy
@@ -6547,52 +6605,107 @@
     scene.add(hemiLight);
 
     const dirLight = new THREE.DirectionalLight(0xfff2d6, 0.98);
-    dirLight.position.set(12, 22, 9);
-    dirLight.target.position.set(0, 0, 0.8);
+    dirLight.position.set(18, 30, 14);
+    dirLight.target.position.set(0, 0.5, 0.8);
     dirLight.castShadow = true;
     dirLight.shadow.mapSize.set(threeState.activeShadowMapSize, threeState.activeShadowMapSize);
-    dirLight.shadow.camera.left = -13.5;
-    dirLight.shadow.camera.right = 13.5;
-    dirLight.shadow.camera.top = 13.5;
-    dirLight.shadow.camera.bottom = -13.5;
+    dirLight.shadow.camera.left = -21;
+    dirLight.shadow.camera.right = 21;
+    dirLight.shadow.camera.top = 21;
+    dirLight.shadow.camera.bottom = -21;
     dirLight.shadow.camera.near = 4;
-    dirLight.shadow.camera.far = 48;
+    dirLight.shadow.camera.far = 78;
     dirLight.shadow.bias = -0.0004;
-    dirLight.shadow.normalBias = 0.025;
+    dirLight.shadow.normalBias = 0.03;
     scene.add(dirLight);
     scene.add(dirLight.target);
 
-    // 1. Lantai Tanah Hutan Pinus Cikole bertekstur HD
+    // 1. Medan Pegunungan Hutan Pinus Cikole (kontur berbukit 3D nyata)
+    const groundGeo = new THREE.PlaneGeometry(116, 116, 84, 84);
+    groundGeo.rotateX(-Math.PI / 2);
+    const gPos = groundGeo.attributes.position;
+    const gColors = new Float32Array(gPos.count * 3);
+    const lowCol = new THREE.Color(0x2d4e34);
+    const midCol = new THREE.Color(0x26442d);
+    const highCol = new THREE.Color(0x3a4f3c);
+    const rockCol = new THREE.Color(0x566057);
+    const tmpC = new THREE.Color();
+    for (let i = 0; i < gPos.count; i++) {
+      const gx = gPos.getX(i);
+      const gz = gPos.getZ(i);
+      const gy = getTerrainElevation(gx, gz) - 0.04;
+      gPos.setY(i, gy);
+      if (gy > 4.2) {
+        tmpC.copy(highCol).lerp(rockCol, Math.min(1, (gy - 4.2) / 4.5));
+      } else if (gy > 1.4) {
+        tmpC.copy(midCol).lerp(highCol, Math.min(1, (gy - 1.4) / 2.8));
+      } else {
+        tmpC.copy(lowCol).lerp(midCol, Math.min(1, Math.max(0, gy) / 1.4));
+      }
+      gColors[i * 3] = tmpC.r;
+      gColors[i * 3 + 1] = tmpC.g;
+      gColors[i * 3 + 2] = tmpC.b;
+    }
+    groundGeo.setAttribute("color", new THREE.BufferAttribute(gColors, 3));
+    groundGeo.computeVertexNormals();
     const groundMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(56, 56),
+      groundGeo,
       new THREE.MeshStandardMaterial({
         map: textures.outerForestFloor,
-        roughness: 0.88,
+        vertexColors: true,
+        roughness: 0.9,
         metalness: 0.02,
+        flatShading: true,
       })
     );
-    groundMesh.rotation.x = -Math.PI / 2;
-    groundMesh.position.y = -0.02;
     groundMesh.receiveShadow = true;
     scene.add(groundMesh);
 
-    // Bingkai tanah jarum pinus di sekitar grid 10x10
-    const clearingMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(GRID_SIZE + 0.72, 0.05, GRID_SIZE + 0.72),
-      new THREE.MeshStandardMaterial({
-        map: textures.pineSoil,
-        color: 0xbba48e,
-        roughness: 0.86,
-        metalness: 0.02,
-      })
-    );
-    clearingMesh.position.y = -0.01;
-    clearingMesh.receiveShadow = true;
-    scene.add(clearingMesh);
+    // Puncak-puncak Pegunungan Cikole / Tangkuban Parahu di latar belakang (-Z & -X)
+    const mountainGroup = new THREE.Group();
+    const mountainSpecs = [
+      { x: -16, z: -24, r: 9.5, h: 12.5, col: 0x223e2b },
+      { x: -3, z: -27, r: 11.5, h: 15.0, col: 0x1e3827 },
+      { x: 11, z: -25, r: 10.0, h: 13.2, col: 0x24422e },
+      { x: 22, z: -18, r: 8.8, h: 10.6, col: 0x274732 },
+      { x: -24, z: -13, r: 9.0, h: 11.4, col: 0x213d2a },
+      { x: -26, z: 0, r: 8.5, h: 9.8, col: 0x264430 },
+      { x: -22, z: 12, r: 7.4, h: 7.6, col: 0x294934 },
+      { x: 24, z: -5, r: 8.2, h: 9.0, col: 0x264631 },
+    ];
+    const mistCapMat = new THREE.MeshStandardMaterial({
+      color: 0x5c7265,
+      roughness: 0.94,
+      flatShading: true,
+    });
+    for (const ms of mountainSpecs) {
+      const baseY = getTerrainElevation(ms.x, ms.z) - 1.2;
+      const peakMesh = new THREE.Mesh(
+        new THREE.ConeGeometry(ms.r, ms.h, 7),
+        new THREE.MeshStandardMaterial({
+          color: ms.col,
+          roughness: 0.92,
+          flatShading: true,
+        })
+      );
+      peakMesh.position.set(ms.x, baseY + ms.h * 0.45, ms.z);
+      peakMesh.rotation.y = (ms.x * 0.3 + ms.z * 0.2) % Math.PI;
+      peakMesh.receiveShadow = true;
+      mountainGroup.add(peakMesh);
 
-    // Jalan masuk tanah dari sisi +Z menuju area grid
+      const capMesh = new THREE.Mesh(
+        new THREE.ConeGeometry(ms.r * 0.34, ms.h * 0.3, 7),
+        mistCapMat
+      );
+      capMesh.position.set(ms.x, baseY + ms.h * 0.81, ms.z);
+      capMesh.rotation.y = peakMesh.rotation.y;
+      mountainGroup.add(capMesh);
+    }
+    scene.add(mountainGroup);
+
+    // Jalan masuk tanah dari sisi +Z menuju area grid (tetap datar di y = 0)
     const entranceMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.5, 0.04, 14),
+      new THREE.BoxGeometry(1.6, 0.05, 16),
       new THREE.MeshStandardMaterial({
         map: textures.pineSoil,
         color: 0xd0ba9f,
@@ -6600,7 +6713,7 @@
         metalness: 0.02,
       })
     );
-    entranceMesh.position.set(0, -0.005, GRID_SIZE / 2 + 7);
+    entranceMesh.position.set(0, -0.005, GRID_SIZE / 2 + 8);
     entranceMesh.receiveShadow = true;
     scene.add(entranceMesh);
 
@@ -6610,15 +6723,16 @@
     threeState.parkingGroup = parkingGroup;
     scene.add(parkingGroup);
 
-    // 2. Grid 10x10 bertekstur tanah jarum pinus & rumput hutan Cikole
-    const tileGeo = new THREE.BoxGeometry(0.96, 0.06, 0.96);
+    // 2. Grid 18x18 Terasering Pegunungan (blok tanah berundak mengikuti kontur gunung)
+    const tileHeight = 2.8;
+    const tileGeo = new THREE.BoxGeometry(0.985, tileHeight, 0.985);
     const dirtMats = [
-      new THREE.MeshStandardMaterial({ map: textures.pineSoil, color: 0xe6d6c3, roughness: 0.84, metalness: 0.02 }),
-      new THREE.MeshStandardMaterial({ map: textures.pineSoil, color: 0xd5c2ad, roughness: 0.84, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ map: textures.pineSoil, color: 0xe6d6c3, roughness: 0.86, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ map: textures.pineSoil, color: 0xd5c2ad, roughness: 0.86, metalness: 0.02 }),
     ];
     const grassMats = [
-      new THREE.MeshStandardMaterial({ map: textures.forestGrass, color: 0xdff0df, roughness: 0.84, metalness: 0.02 }),
-      new THREE.MeshStandardMaterial({ map: textures.forestGrass, color: 0xc8dec9, roughness: 0.84, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ map: textures.forestGrass, color: 0xdff0df, roughness: 0.85, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ map: textures.forestGrass, color: 0xc8dec9, roughness: 0.85, metalness: 0.02 }),
     ];
 
     const gridGroup = new THREE.Group();
@@ -6629,28 +6743,19 @@
         const mat = v.isDirt ? dirtMats[v.shade] : grassMats[v.shade];
         const tileMesh = new THREE.Mesh(tileGeo, mat);
         const pos = tileToWorld(r, c);
-        tileMesh.position.set(pos.x, 0, pos.z);
+        const elev = getTileElevation(r, c);
+        // Permukaan atas blok berada tepat di y = elev + 0.03 sehingga teras gunung solid tanpa celah
+        tileMesh.position.set(pos.x, elev + 0.03 - tileHeight / 2, pos.z);
         tileMesh.receiveShadow = true;
-        tileMesh.userData = { r, c };
+        tileMesh.castShadow = false;
+        tileMesh.userData = { r, c, elev };
         gridGroup.add(tileMesh);
         gridTileMeshes.push(tileMesh);
       }
     }
     scene.add(gridGroup);
 
-    // Garis grid tipis 10x10
-    const gridHelper = new THREE.GridHelper(GRID_SIZE, GRID_SIZE, 0xf4c95d, 0xf4c95d);
-    gridHelper.position.y = 0.036;
-    const gridMats = Array.isArray(gridHelper.material)
-      ? gridHelper.material
-      : [gridHelper.material];
-    for (const gm of gridMats) {
-      gm.transparent = true;
-      gm.opacity = 0.16;
-    }
-    scene.add(gridHelper);
-
-    // 3. Hutan Pohon Pinus Low-Poly via InstancedMesh (seed tetap, performa ringan)
+    // 3. Hutan Pohon Pinus Low-Poly via InstancedMesh di lereng pegunungan sekitar resort
     const rand = mulberry32(1337);
     const pinePalettes = [
       ["#12291c", "#1b3a27", "#265035"],
@@ -6660,49 +6765,52 @@
     ];
     const trunkHexes = [0x4a3222, 0x553a27, 0x402b1d];
     const treeSpecs = [];
-    for (let i = 0; i < 280 && treeSpecs.length < 90; i++) {
-      const tx = (rand() - 0.5) * 29;
-      const tz = (rand() - 0.5) * 29;
+    for (let i = 0; i < 650 && treeSpecs.length < 210; i++) {
+      const tx = (rand() - 0.5) * 56;
+      const tz = (rand() - 0.5) * 56;
       const insideGrid = Math.abs(tx) < GRID_SIZE / 2 + 1.0 && Math.abs(tz) < GRID_SIZE / 2 + 1.0;
-      const inEntrance = tz > GRID_SIZE / 2 + 0.5 && Math.abs(tx) < 1.8;
+      const inEntrance = tz > GRID_SIZE / 2 + 0.5 && Math.abs(tx) < 2.2;
       const inParking =
-        tz > GRID_SIZE / 2 + 0.2 && tz < GRID_SIZE / 2 + 3.4 && Math.abs(tx) < parkingW / 2 + 1.1;
+        tz > GRID_SIZE / 2 + 0.2 && tz < GRID_SIZE / 2 + 4.2 && Math.abs(tx) < parkingW / 2 + 1.4;
       if (insideGrid || inEntrance || inParking) continue;
 
       let tooClose = false;
       for (const other of treeSpecs) {
-        if (Math.hypot(tx - other.x, tz - other.z) < 1.2) {
+        if (Math.hypot(tx - other.x, tz - other.z) < 1.35) {
           tooClose = true;
           break;
         }
       }
       if (tooClose) continue;
 
-      const scaleR = 0.78 + rand() * 0.48;
-      const scaleH = 0.82 + rand() * 0.62;
+      const scaleR = 0.8 + rand() * 0.55;
+      const scaleH = 0.85 + rand() * 0.72;
       const rotY = rand() * Math.PI * 2;
       const colors = pinePalettes[Math.floor(rand() * pinePalettes.length)];
       const trunkHex = trunkHexes[Math.floor(rand() * trunkHexes.length)];
-      treeSpecs.push({ x: tx, z: tz, scaleR, scaleH, rotY, colors, trunkHex });
+      const ty = getTerrainElevation(tx, tz) - 0.06;
+      treeSpecs.push({ x: tx, y: ty, z: tz, scaleR, scaleH, rotY, colors, trunkHex });
     }
     const pineForest = createInstancedPineForest(treeSpecs);
     scene.add(pineForest);
     threeState.pineForestWind = pineForest.userData.windData || null;
 
-    // Semak pakis hijau Cikole via InstancedMesh (1 draw call, ringan & rimbun)
+    // Semak pakis hijau Cikole via InstancedMesh (1 draw call, mengikuti elevasi gunung)
     const fernPositions = [];
-    for (let i = 0; i < 240 && fernPositions.length < 110; i++) {
-      const fx = (rand() - 0.5) * 26;
-      const fz = (rand() - 0.5) * 26;
-      const insideGrid = Math.abs(fx) < GRID_SIZE / 2 + 0.55 && Math.abs(fz) < GRID_SIZE / 2 + 0.55;
-      const inEntrance = fz > GRID_SIZE / 2 + 0.3 && Math.abs(fx) < 1.5;
+    for (let i = 0; i < 420 && fernPositions.length < 180; i++) {
+      const fx = (rand() - 0.5) * 48;
+      const fz = (rand() - 0.5) * 48;
+      const insideGrid = Math.abs(fx) < GRID_SIZE / 2 + 0.6 && Math.abs(fz) < GRID_SIZE / 2 + 0.6;
+      const inEntrance = fz > GRID_SIZE / 2 + 0.3 && Math.abs(fx) < 1.8;
       const inParking =
-        fz > GRID_SIZE / 2 + 0.2 && fz < GRID_SIZE / 2 + 3.0 && Math.abs(fx) < parkingW / 2 + 0.7;
+        fz > GRID_SIZE / 2 + 0.2 && fz < GRID_SIZE / 2 + 3.8 && Math.abs(fx) < parkingW / 2 + 0.9;
       if (insideGrid || inEntrance || inParking) continue;
+      const fy = getTerrainElevation(fx, fz) - 0.03;
       fernPositions.push({
         x: fx,
+        y: fy,
         z: fz,
-        s: 0.55 + rand() * 0.65,
+        s: 0.58 + rand() * 0.7,
         ry: rand() * Math.PI * 2,
         hex: rand() > 0.5 ? 0x2d6a3e : 0x3b7d48,
       });
@@ -6719,7 +6827,7 @@
       const fCol = new THREE.Color();
       for (let i = 0; i < fernPositions.length; i++) {
         const f = fernPositions[i];
-        fDummy.position.set(f.x, 0.08 * f.s, f.z);
+        fDummy.position.set(f.x, (f.y || 0) + 0.08 * f.s, f.z);
         fDummy.rotation.set(0, f.ry, 0);
         fDummy.scale.set(f.s * 1.15, f.s * 0.75, f.s * 1.15);
         fDummy.updateMatrix();
@@ -6886,17 +6994,26 @@
     if (state.cabinPathSegments.length === 0) return;
 
     const pathMat = new THREE.MeshStandardMaterial({ color: 0x7c5d43, roughness: 0.96 });
+    const stepGeo = new THREE.BoxGeometry(0.28, 0.03, 0.56);
     for (const seg of state.cabinPathSegments) {
       const p1 = pixelToWorld(seg.x1, seg.y1);
       const p2 = pixelToWorld(seg.x2, seg.y2);
       const len = Math.hypot(p2.x - p1.x, p2.z - p1.z);
       if (len < 0.05) continue;
 
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.025, len + 0.2), pathMat);
-      strip.position.set((p1.x + p2.x) / 2, 0.032, (p1.z + p2.z) / 2);
-      strip.rotation.y = Math.atan2(p2.x - p1.x, p2.z - p1.z);
-      strip.receiveShadow = true;
-      group.add(strip);
+      const yaw = Math.atan2(p2.x - p1.x, p2.z - p1.z);
+      const steps = Math.max(1, Math.ceil(len / 0.52));
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const sx = p1.x + (p2.x - p1.x) * t;
+        const sz = p1.z + (p2.z - p1.z) * t;
+        const sy = getTerrainElevation(sx, sz) + 0.036;
+        const slab = new THREE.Mesh(stepGeo, pathMat);
+        slab.position.set(sx, sy, sz);
+        slab.rotation.y = yaw;
+        slab.receiveShadow = true;
+        group.add(slab);
+      }
     }
   }
 
@@ -6926,7 +7043,7 @@
             ? createCabinMesh(getCabinVariant(cell))
             : createFacilityMesh(cell.type);
           const pos = tileToWorld(r, c);
-          mesh.position.set(pos.x, 0, pos.z);
+          mesh.position.set(pos.x, getTileElevation(r, c), pos.z);
           threeState.buildingsGroup.add(mesh);
           entry = { key: desiredKey, mesh };
           threeState.buildingMeshes[r][c] = entry;
@@ -7079,13 +7196,15 @@
     const distJump = Math.hypot(targetX - mesh.position.x, targetZ - mesh.position.z);
 
     if (!mesh.userData.initializedPos || distJump > 2.2) {
-      mesh.position.set(targetX, 0.03 + bounceY, targetZ);
+      const groundY = getTerrainElevation(targetX, targetZ);
+      mesh.position.set(targetX, groundY + 0.03 + bounceY, targetZ);
       mesh.userData.initializedPos = true;
     } else {
       const posAlpha = 1 - Math.exp(-14 * safeDt);
       mesh.position.x += (targetX - mesh.position.x) * posAlpha;
       mesh.position.z += (targetZ - mesh.position.z) * posAlpha;
-      mesh.position.y = 0.03 + bounceY;
+      const groundY = getTerrainElevation(mesh.position.x, mesh.position.z);
+      mesh.position.y = groundY + 0.03 + bounceY;
     }
 
     if (Math.hypot(dx, dy) > 1) {
@@ -7273,10 +7392,12 @@
     }
 
     const pos = tileToWorld(r, c);
+    const tileY = getTileElevation(r, c);
     if (!threeState.hoverGroup.visible) {
-      threeState.hoverGroup.position.set(pos.x, 0, pos.z);
+      threeState.hoverGroup.position.set(pos.x, tileY, pos.z);
     } else {
       threeState.hoverGroup.position.x += (pos.x - threeState.hoverGroup.position.x) * 0.38;
+      threeState.hoverGroup.position.y += (tileY - threeState.hoverGroup.position.y) * 0.45;
       threeState.hoverGroup.position.z += (pos.z - threeState.hoverGroup.position.z) * 0.38;
     }
 
@@ -7589,7 +7710,7 @@
 
           dummy.position.set(
             tree.x + shiftX,
-            tierConfigs[layer].baseY * sy,
+            (tree.y || 0) + tierConfigs[layer].baseY * sy,
             tree.z + shiftZ
           );
           dummy.rotation.set(tiltX, tree.rotY + layer * 0.45, tiltZ);
@@ -7612,7 +7733,7 @@
         const phase = f.x * 0.55 + f.z * 0.45;
         const swayZ = Math.sin(t * 2.1 + phase) * 0.085 * globalGust;
         const swayX = Math.cos(t * 1.65 + phase) * 0.05 * globalGust;
-        dummy.position.set(f.x, 0.08 * f.s, f.z);
+        dummy.position.set(f.x, (f.y || 0) + 0.08 * f.s, f.z);
         dummy.rotation.set(swayX, f.ry, swayZ);
         dummy.scale.set(f.s * 1.15, f.s * 0.75, f.s * 1.15);
         dummy.updateMatrix();
@@ -7680,8 +7801,8 @@
         if (Math.abs(threeState.panZ - threeState.targetPanZ) <= 0.0005) {
           threeState.panZ = threeState.targetPanZ;
         }
-        threeState.camera.position.set(16 + threeState.panX, 16, 16 + threeState.panZ);
-        threeState.camera.lookAt(threeState.panX, 0, threeState.panZ);
+        threeState.camera.position.set(24 + threeState.panX, 24, 24 + threeState.panZ);
+        threeState.camera.lookAt(threeState.panX, 0.5, threeState.panZ);
         threeState.camera.updateMatrixWorld();
         cameraMoved = true;
       }
@@ -7795,7 +7916,7 @@
   }
 
   function clampMapPan() {
-    const maxPan = 5.5 + Math.max(0, threeState.targetZoom - 1) * 3.8;
+    const maxPan = 11.5 + Math.max(0, threeState.targetZoom - 1) * 5.5;
     threeState.targetPanX = Math.max(-maxPan, Math.min(maxPan, threeState.targetPanX));
     threeState.targetPanZ = Math.max(-maxPan, Math.min(maxPan, threeState.targetPanZ));
   }
@@ -8506,7 +8627,12 @@
 
   // 3D Visit Mode: simpan resort sendiri di memori, muat resort teman read-only
   function enterVisitMode(resortData) {
-    if (!resortData || !Array.isArray(resortData.grid) || resortData.grid.length !== GRID_SIZE) {
+    if (
+      !resortData ||
+      !Array.isArray(resortData.grid) ||
+      resortData.grid.length < 4 ||
+      resortData.grid.length > GRID_SIZE
+    ) {
       showToast("Data resort teman belum tersedia untuk dikunjungi.", true);
       return;
     }
