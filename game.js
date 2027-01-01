@@ -136,18 +136,88 @@
       playgroundMult: 1.0,
       ratingBonus: 0.2,
     },
+    acoustic_night: {
+      id: "acoustic_night",
+      label: "Acoustic Night",
+      shortBadge: "🎸 Acoustic Night",
+      desc: "Konser akustik hangat di hutan pinus! Tarif +35%, bonus Api Unggun & BBQ 2x!",
+      spawnMult: 1.35,
+      paymentMult: 1.35,
+      campfireMult: 2.0,
+      playgroundMult: 1.0,
+      ratingBonus: 0.12,
+    },
+    meteor_shower: {
+      id: "meteor_shower",
+      label: "Hujan Meteor Cikole",
+      shortBadge: "🌠 Hujan Meteor",
+      desc: "Langit malam cerah berbintang! Tip Deluxe Hot Tub & Executive +50%.",
+      spawnMult: 1.25,
+      paymentMult: 1.0,
+      premiumTipMult: 1.5,
+      campfireMult: 1.25,
+      playgroundMult: 1.0,
+      ratingBonus: 0.12,
+      forceWeather: "sunny",
+    },
+    flower_fest: {
+      id: "flower_fest",
+      label: "Festival Bunga & Pinus",
+      shortBadge: "🌸 Fest. Bunga",
+      desc: "Kelopak bunga bermekaran! Bonus Pohon Pinus & Bunga 3x lipat & tanaman tidak layu.",
+      spawnMult: 1.25,
+      paymentMult: 1.05,
+      campfireMult: 1.0,
+      playgroundMult: 1.0,
+      plantBonusMult: 3.0,
+      noPlantWilt: true,
+      ratingBonus: 0.1,
+    },
+    new_year_fest: {
+      id: "new_year_fest",
+      label: "Tahun Baru & Long Weekend",
+      shortBadge: "🎆 Tahun Baru",
+      desc: "Pesta kembang api di atas pegunungan! Arus tamu +100% & semua tarif +40%.",
+      spawnMult: 2.0,
+      paymentMult: 1.4,
+      campfireMult: 1.5,
+      playgroundMult: 1.5,
+      ratingBonus: 0.15,
+      forceWeather: "sunny",
+    },
+    mountain_storm: {
+      id: "mountain_storm",
+      label: "Badai Pegunungan Cikole",
+      shortBadge: "⛈️ Badai Cikole",
+      desc: "Hujan deras & angin kencang! Risiko kabin rusak 2x, tapi tanpa kabin rusak akhir hari dapat +350 & +0.2 ★.",
+      spawnMult: 0.9,
+      paymentMult: 1.0,
+      campfireMult: 1.0,
+      playgroundMult: 1.0,
+      breakChanceMult: 2.0,
+      stormSurviveReward: 350,
+      stormSurviveRating: 0.2,
+      ratingBonus: 0,
+      forceWeather: "rain",
+    },
   };
 
   function rollDailyEvent(dayNum) {
     if (dayNum <= 1) return "normal";
+    // Event Kalender Periodik: Tahun Baru / Long Weekend setiap kelipatan Hari ke-15
+    if (dayNum % 15 === 0) return "new_year_fest";
     // Setiap hari ke-6 dan ke-7 adalah Weekend Ramai
     const mod = dayNum % 7;
     if (mod === 6 || mod === 0) return "weekend";
     const r = Math.random();
-    if (r < 0.5) return "normal";
-    if (r < 0.67) return "campfire_fest";
-    if (r < 0.84) return "school_holiday";
-    return "thick_fog";
+    if (r < 0.34) return "normal";
+    if (r < 0.44) return "campfire_fest";
+    if (r < 0.54) return "school_holiday";
+    if (r < 0.63) return "thick_fog";
+    if (r < 0.74) return "acoustic_night";
+    if (r < 0.84) return "meteor_shower";
+    if (r < 0.93) return "flower_fest";
+    return "mountain_storm";
   }
 
   const WEATHER = {
@@ -2995,6 +3065,7 @@
   }
 
   function wiltPlantsDaily() {
+    if (getCurrentDailyEvent().noPlantWilt) return;
     for (let r = 0; r < GRID_SIZE; r++) {
       for (let c = 0; c < GRID_SIZE; c++) {
         const cell = state.grid[r][c];
@@ -3156,9 +3227,30 @@
     if (state.gameStatus !== "playing") return;
 
     const finishedDay = state.day;
-    const pineAtmosphereBonus = getTotalDailyPineBonus();
+    const finishedEv = getCurrentDailyEvent();
+    const pineAtmosphereBonus = Math.round(
+      getTotalDailyPineBonus() * (finishedEv.plantBonusMult || 1)
+    );
     const facilityDailyBonus = getTotalDailyFacilityBonus();
-    const endOfDayBonus = pineAtmosphereBonus + facilityDailyBonus;
+
+    // Bonus Tantangan Badai Cikole: jika tidak ada kabin rusak saat akhir hari
+    let stormBonus = 0;
+    if (finishedEv.stormSurviveReward && countCabins() > 0) {
+      let brokenAtEnd = 0;
+      for (let r = 0; r < GRID_SIZE; r++) {
+        for (let c = 0; c < GRID_SIZE; c++) {
+          const cell = state.grid[r][c];
+          if (cell && cell.type === "bobocabin" && cell.isBroken) brokenAtEnd++;
+        }
+      }
+      if (brokenAtEnd === 0) {
+        stormBonus = finishedEv.stormSurviveReward;
+        state.rating = Math.min(5, (state.rating || 4.2) + (finishedEv.stormSurviveRating || 0.2));
+        showToast(`⛈️ Resort Tangguh! Bertahan tanpa kabin rusak: +${stormBonus} & +0.2 ★`);
+      }
+    }
+
+    const endOfDayBonus = pineAtmosphereBonus + facilityDailyBonus + stormBonus;
     if (endOfDayBonus > 0) {
       state.balance += endOfDayBonus;
       state.profit += endOfDayBonus;
@@ -3205,13 +3297,13 @@
 
     state.day += 1;
     state.dayProgress = 0;
-    state.weather = rollDailyWeather();
     state.dailyEvent = rollDailyEvent(state.day);
+    const ev = getCurrentDailyEvent();
+    state.weather = ev.forceWeather || rollDailyWeather();
     state.dailyMissions = generateDailyMissions(state.day);
     wiltPlantsDaily();
     state.dayIncome = 0;
     state.dayProfit = 0;
-    const ev = getCurrentDailyEvent();
     if (ev.id !== "normal") {
       showToast(`${ev.shortBadge} ${ev.label}: ${ev.desc}`);
     }
@@ -3856,12 +3948,18 @@
 
         if (g.stayTimer <= 0) {
           // Check-out: bayar dasar (Standard / Deluxe / Hot Tub / Executive) + bonus bunga + bonus Dapur + Event & Rating
-          const { flowerStayBonus } = getCabinPlantBonuses(g.cabin.r, g.cabin.c);
+          const { flowerStayBonus: rawFlowerBonus } = getCabinPlantBonuses(g.cabin.r, g.cabin.c);
+          const flowerStayBonus = Math.round(rawFlowerBonus * (ev.plantBonusMult || 1));
           const kitchenStayBonus = Math.round(getKitchenHourlyBonus() * (g.stayDuration || 0));
           const tierDef = CABIN_TIERS[getCabinVariant(cell)] || CABIN_TIERS.standard;
           const hadFoodServed = Boolean(cell.foodServed);
+          const isHighTier = tierDef.id === "deluxe_hottub" || tierDef.id === "executive";
           const eventPayMult =
-            ev.id === "thick_fog" && tierDef.id === "standard" ? 1.0 : ev.paymentMult || 1.0;
+            ev.id === "thick_fog" && tierDef.id === "standard"
+              ? 1.0
+              : isHighTier && ev.premiumTipMult
+                ? ev.premiumTipMult
+                : ev.paymentMult || 1.0;
           const ratingPayMult = state.rating >= 4.5 ? 1.1 : 1.0;
           const baseCheckout = Math.round(tierDef.guestPayment * eventPayMult * ratingPayMult);
           const totalPayment = baseCheckout + flowerStayBonus + kitchenStayBonus;
@@ -3877,8 +3975,9 @@
           cell.stayProgress = 0;
           cell.useCount = (cell.useCount || 0) + 1;
 
-          // Setelah dipakai >= 2 kali, kabin berpeluang rusak & butuh Technician
-          if (cell.useCount >= 2 && !cell.isBroken && Math.random() < 0.35) {
+          // Setelah dipakai >= 2 kali, kabin berpeluang rusak & butuh Technician (2x saat Badai Cikole)
+          const breakProb = Math.min(0.85, 0.35 * (ev.breakChanceMult || 1));
+          if (cell.useCount >= 2 && !cell.isBroken && Math.random() < breakProb) {
             cell.isBroken = true;
             cell.repairProgress = 0;
             addFloatingText(g.x, g.y - state.board.tileSize * 0.58, "Kabin Rusak!", "#6ea8fe");
@@ -7451,6 +7550,128 @@
     threeState.fireflyPoints = fireflyPoints;
     threeState.fireflyMat = fireflyMat;
     threeState.fireflyData = fireflyData;
+
+    // Efek Event 3D: Kelopak Bunga (Festival Bunga), Bintang Jatuh (Hujan Meteor), & Kembang Api (Tahun Baru)
+    // 1. Kelopak Bunga Melayang (65 partikel lembut merah muda & putih)
+    const petalCount = 65;
+    const petalData = [];
+    const petalPositions = new Float32Array(petalCount * 3);
+    const petalColors = new Float32Array(petalCount * 3);
+    const petalPalette = [0xffa6c9, 0xffcad4, 0xfff0f5, 0xff85a1];
+    const tmpEvtCol = new THREE.Color();
+    for (let i = 0; i < petalCount; i++) {
+      const px = (Math.random() - 0.5) * 26;
+      const py = 0.6 + Math.random() * 7.5;
+      const pz = (Math.random() - 0.5) * 26;
+      petalData.push({ x: px, y: py, z: pz, speed: 0.45 + Math.random() * 0.55, phase: Math.random() * Math.PI * 2 });
+      petalPositions[i * 3] = px;
+      petalPositions[i * 3 + 1] = py;
+      petalPositions[i * 3 + 2] = pz;
+      tmpEvtCol.setHex(petalPalette[i % petalPalette.length]);
+      petalColors[i * 3] = tmpEvtCol.r;
+      petalColors[i * 3 + 1] = tmpEvtCol.g;
+      petalColors[i * 3 + 2] = tmpEvtCol.b;
+    }
+    const petalGeo = new THREE.BufferGeometry();
+    petalGeo.setAttribute("position", new THREE.BufferAttribute(petalPositions, 3));
+    petalGeo.setAttribute("color", new THREE.BufferAttribute(petalColors, 3));
+    const petalPoints = new THREE.Points(
+      petalGeo,
+      new THREE.PointsMaterial({
+        size: 0.22,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      })
+    );
+    petalPoints.visible = false;
+    scene.add(petalPoints);
+    threeState.petalPoints = petalPoints;
+    threeState.petalData = petalData;
+
+    // 2. Hujan Meteor (10 garis bintang jatuh melintas langit pegunungan)
+    const meteorCount = 10;
+    const meteorData = [];
+    const meteorPos = new Float32Array(meteorCount * 2 * 3);
+    for (let i = 0; i < meteorCount; i++) {
+      meteorData.push({
+        x: (Math.random() - 0.5) * 32,
+        y: 12 + Math.random() * 10,
+        z: -10 - Math.random() * 16,
+        vx: 7 + Math.random() * 6,
+        vy: -5.5 - Math.random() * 4,
+        vz: 3.5 + Math.random() * 3,
+        cooldown: Math.random() * 4,
+      });
+    }
+    const meteorGeo = new THREE.BufferGeometry();
+    meteorGeo.setAttribute("position", new THREE.BufferAttribute(meteorPos, 3));
+    const meteorLines = new THREE.LineSegments(
+      meteorGeo,
+      new THREE.LineBasicMaterial({
+        color: 0xfff3b0,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      })
+    );
+    meteorLines.visible = false;
+    scene.add(meteorLines);
+    threeState.meteorLines = meteorLines;
+    threeState.meteorData = meteorData;
+
+    // 3. Kembang Api Tahun Baru (3 ledakan warna-warni x 30 partikel di atas gunung)
+    const fwBursts = 3;
+    const fwPerBurst = 30;
+    const fwTotal = fwBursts * fwPerBurst;
+    const fwPositions = new Float32Array(fwTotal * 3);
+    const fwColors = new Float32Array(fwTotal * 3);
+    const fwBurstMeta = [];
+    const fwParticles = [];
+    const fwPalette = [0xffe066, 0xff6b8b, 0x6ee7b7, 0x74c0fc, 0xffa94d];
+    for (let b = 0; b < fwBursts; b++) {
+      fwBurstMeta.push({
+        cx: (b - 1) * 9,
+        cy: 9.5 + b * 1.4,
+        cz: -13 - b * 2.5,
+        age: b * 0.9,
+        life: 2.3 + b * 0.25,
+        colorHex: fwPalette[b % fwPalette.length],
+      });
+      for (let p = 0; p < fwPerBurst; p++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const spd = 2.2 + Math.random() * 3.4;
+        fwParticles.push({
+          burst: b,
+          vx: Math.sin(phi) * Math.cos(theta) * spd,
+          vy: Math.cos(phi) * spd,
+          vz: Math.sin(phi) * Math.sin(theta) * spd,
+        });
+      }
+    }
+    const fwGeo = new THREE.BufferGeometry();
+    fwGeo.setAttribute("position", new THREE.BufferAttribute(fwPositions, 3));
+    fwGeo.setAttribute("color", new THREE.BufferAttribute(fwColors, 3));
+    const fireworkMat = new THREE.PointsMaterial({
+      size: 0.34,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const fireworkPoints = new THREE.Points(fwGeo, fireworkMat);
+    fireworkPoints.visible = false;
+    scene.add(fireworkPoints);
+    threeState.fireworkPoints = fireworkPoints;
+    threeState.fireworkMat = fireworkMat;
+    threeState.fwBurstMeta = fwBurstMeta;
+    threeState.fwParticles = fwParticles;
+    threeState.fwPalette = fwPalette;
+    threeState.stormLightningFlash = 0;
+    threeState.stormLightningCooldown = 3.5;
     threeState.gridTileMeshes = gridTileMeshes;
     threeState.pathsGroup = pathsGroup;
     threeState.buildingsGroup = buildingsGroup;
@@ -7901,16 +8122,25 @@
   }
 
   function updateAtmosphere3D(nightFactor) {
-    // Transisi halus cahaya siang <-> malam dengan kontras lembut (+ efek mendung saat hujan)
+    // Transisi halus cahaya siang <-> malam dengan kontras lembut (+ efek hujan, badai petir, & Acoustic Night)
     const isRain = state.weather === "rain";
-    const rainDim = isRain ? 0.8 : 1;
-    threeState.dirLight.intensity = 0.95 * (1 - nightFactor * 0.72) * rainDim;
-    threeState.ambientLight.intensity = 0.52 * (1 - nightFactor * 0.5) * (isRain ? 0.92 : 1);
-    threeState.hemiLight.intensity = 0.38 * (1 - nightFactor * 0.52);
+    const evId = state.dailyEvent || "normal";
+    const isStorm = evId === "mountain_storm";
+    const isAcoustic = evId === "acoustic_night";
+    const flash = isStorm ? threeState.stormLightningFlash || 0 : 0;
 
-    const dayBg = new THREE.Color(isRain ? 0x16262b : 0x162b1f);
-    const nightBg = new THREE.Color(0x0a141d);
+    const rainDim = isStorm ? 0.62 : isRain ? 0.8 : 1;
+    threeState.dirLight.intensity = 0.95 * (1 - nightFactor * 0.72) * rainDim + flash * 1.8;
+    threeState.ambientLight.intensity =
+      0.52 * (1 - nightFactor * 0.5) * (isRain ? 0.92 : 1) + flash * 0.75 + (isAcoustic ? nightFactor * 0.14 : 0);
+    threeState.hemiLight.intensity = 0.38 * (1 - nightFactor * 0.52) + flash * 0.5;
+
+    const dayBg = new THREE.Color(isStorm ? 0x101c22 : isRain ? 0x16262b : 0x162b1f);
+    const nightBg = new THREE.Color(isAcoustic ? 0x15151f : 0x0a141d);
     threeState.scene.background.copy(dayBg).lerp(nightBg, nightFactor);
+    if (flash > 0.05) {
+      threeState.scene.background.lerp(new THREE.Color(0x9fb8cc), Math.min(0.65, flash * 0.55));
+    }
     threeState.scene.fog.color.copy(threeState.scene.background);
   }
 
@@ -8170,7 +8400,8 @@
 
   function updateWind3D() {
     const t = performance.now() * 0.001;
-    const rainBoost = state.weather === "rain" ? 1.55 : 1.0;
+    const rainBoost =
+      state.dailyEvent === "mountain_storm" ? 2.2 : state.weather === "rain" ? 1.55 : 1.0;
     const globalGust = (0.7 + 0.3 * Math.sin(t * 0.65)) * rainBoost;
 
     // 1. Goyangan kanopi 3 lapis pohon pinus hutan luar (InstancedMesh)
@@ -8257,6 +8488,131 @@
     posAttr.needsUpdate = true;
   }
 
+  function updateSpecialEventEffects3D(dt, nightFactor) {
+    const safeDt = Math.max(0.001, Math.min(0.05, dt || 0.016));
+    const evId = state.dailyEvent || "normal";
+
+    // 1. Kelopak Bunga Melayang (Festival Bunga & Pinus)
+    if (threeState.petalPoints && threeState.petalData) {
+      const showPetals = evId === "flower_fest";
+      threeState.petalPoints.visible = showPetals;
+      if (showPetals) {
+        const posAttr = threeState.petalPoints.geometry.getAttribute("position");
+        const arr = posAttr.array;
+        const t = performance.now() * 0.001;
+        for (let i = 0; i < threeState.petalData.length; i++) {
+          const p = threeState.petalData[i];
+          p.y -= p.speed * safeDt;
+          p.x += Math.sin(t * 1.4 + p.phase) * 0.55 * safeDt + 0.35 * safeDt;
+          p.z += Math.cos(t * 1.1 + p.phase) * 0.35 * safeDt;
+          if (p.y < getTerrainElevation(p.x, p.z) + 0.1 || p.x > 16) {
+            p.x = (Math.random() - 0.5) * 26;
+            p.y = 6.5 + Math.random() * 3.5;
+            p.z = (Math.random() - 0.5) * 26;
+          }
+          arr[i * 3] = p.x;
+          arr[i * 3 + 1] = p.y;
+          arr[i * 3 + 2] = p.z;
+        }
+        posAttr.needsUpdate = true;
+      }
+    }
+
+    // 2. Bintang Jatuh / Hujan Meteor (saat sore & malam)
+    if (threeState.meteorLines && threeState.meteorData) {
+      const showMeteors = evId === "meteor_shower" && nightFactor > 0.15;
+      threeState.meteorLines.visible = showMeteors;
+      if (showMeteors) {
+        const posAttr = threeState.meteorLines.geometry.getAttribute("position");
+        const arr = posAttr.array;
+        for (let i = 0; i < threeState.meteorData.length; i++) {
+          const m = threeState.meteorData[i];
+          if (m.cooldown > 0) {
+            m.cooldown -= safeDt;
+            const idx = i * 6;
+            arr[idx] = arr[idx + 1] = arr[idx + 2] = 0;
+            arr[idx + 3] = arr[idx + 4] = arr[idx + 5] = 0;
+            continue;
+          }
+          m.x += m.vx * safeDt;
+          m.y += m.vy * safeDt;
+          m.z += m.vz * safeDt;
+          if (m.y < 3.5 || m.x > 24) {
+            m.x = -16 + Math.random() * 24;
+            m.y = 14 + Math.random() * 8;
+            m.z = -12 - Math.random() * 14;
+            m.cooldown = 0.8 + Math.random() * 3.0;
+          }
+          const idx = i * 6;
+          arr[idx] = m.x;
+          arr[idx + 1] = m.y;
+          arr[idx + 2] = m.z;
+          arr[idx + 3] = m.x - m.vx * 0.24;
+          arr[idx + 4] = m.y - m.vy * 0.24;
+          arr[idx + 5] = m.z - m.vz * 0.24;
+        }
+        posAttr.needsUpdate = true;
+      }
+    }
+
+    // 3. Kembang Api Tahun Baru (meledak warna-warni di atas pegunungan)
+    if (threeState.fireworkPoints && threeState.fwBurstMeta && threeState.fwParticles) {
+      const showFw = evId === "new_year_fest" && nightFactor > 0.12;
+      threeState.fireworkPoints.visible = showFw;
+      if (showFw) {
+        const posAttr = threeState.fireworkPoints.geometry.getAttribute("position");
+        const colAttr = threeState.fireworkPoints.geometry.getAttribute("color");
+        const pArr = posAttr.array;
+        const cArr = colAttr.array;
+        const tmpCol = new THREE.Color();
+
+        for (let b = 0; b < threeState.fwBurstMeta.length; b++) {
+          const bm = threeState.fwBurstMeta[b];
+          bm.age += safeDt;
+          if (bm.age >= bm.life) {
+            bm.age = 0;
+            bm.cx = (Math.random() - 0.5) * 20;
+            bm.cy = 8.5 + Math.random() * 4.5;
+            bm.cz = -11 - Math.random() * 8;
+            bm.colorHex = threeState.fwPalette[Math.floor(Math.random() * threeState.fwPalette.length)];
+          }
+        }
+
+        for (let i = 0; i < threeState.fwParticles.length; i++) {
+          const fp = threeState.fwParticles[i];
+          const bm = threeState.fwBurstMeta[fp.burst];
+          const t = bm.age;
+          const fade = Math.max(0, 1 - t / bm.life);
+          const drag = 1 - Math.exp(-t * 1.6);
+          pArr[i * 3] = bm.cx + fp.vx * drag * 1.65;
+          pArr[i * 3 + 1] = bm.cy + fp.vy * drag * 1.65 - 1.35 * t * t;
+          pArr[i * 3 + 2] = bm.cz + fp.vz * drag * 1.65;
+          tmpCol.setHex(bm.colorHex).multiplyScalar(fade);
+          cArr[i * 3] = tmpCol.r;
+          cArr[i * 3 + 1] = tmpCol.g;
+          cArr[i * 3 + 2] = tmpCol.b;
+        }
+        posAttr.needsUpdate = true;
+        colAttr.needsUpdate = true;
+      }
+    }
+
+    // 4. Kilatan Petir Badai Pegunungan Cikole
+    if (evId === "mountain_storm") {
+      if (threeState.stormLightningFlash > 0) {
+        threeState.stormLightningFlash = Math.max(0, threeState.stormLightningFlash - safeDt * 4.5);
+      } else {
+        threeState.stormLightningCooldown -= safeDt;
+        if (threeState.stormLightningCooldown <= 0) {
+          threeState.stormLightningFlash = 1.0;
+          threeState.stormLightningCooldown = 4.5 + Math.random() * 6.5;
+        }
+      }
+    } else {
+      threeState.stormLightningFlash = 0;
+    }
+  }
+
   function draw(dt) {
     if (!threeState.initialized) return;
 
@@ -8309,6 +8665,7 @@
     updateHoverMesh3D();
     updateWind3D();
     updateFireflies3D(nightFactor);
+    updateSpecialEventEffects3D(dt, nightFactor);
     updateRain3D(dt);
     updateFloatingTextDOM();
 
@@ -8785,6 +9142,15 @@
     restartGame();
   });
 
+  if (eventBadgeEl) {
+    eventBadgeEl.style.cursor = "pointer";
+    eventBadgeEl.addEventListener("click", () => {
+      const ev = getCurrentDailyEvent();
+      if (ev && ev.id !== "normal") {
+        showToast(`${ev.shortBadge} ${ev.label}: ${ev.desc}`);
+      }
+    });
+  }
   if (musicToggleBtn) {
     musicToggleBtn.addEventListener("click", () => toggleMusicMute());
   }
