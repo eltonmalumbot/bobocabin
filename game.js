@@ -4380,44 +4380,45 @@
     };
   }
 
-  // Elevasi medan pegunungan Cikole: datar di gerbang/parkiran (+Z), naik berbukit ke belakang (-Z) & sisi pegunungan
+  // Elevasi medan pegunungan Cikole: lembah landai di gerbang/parkiran (+Z), perbukitan halus di area resort, dan pegunungan berlapis di sekeliling
   function getTerrainElevation(x, z) {
     const half = GRID_SIZE / 2;
-    // Masker datar mulus untuk area gerbang & parkiran depan (+Z)
-    const gateMaskZ = Math.max(0, Math.min(1, (half - 0.8 - z) / 3.8));
-    const gateLaneX = Math.max(0, Math.min(1, (Math.abs(x) - 4.4) / 3.5));
-    const entranceFlatMask = Math.max(gateMaskZ, gateLaneX * (z < half + 3.2 ? 0.55 : 0.25));
+    // Area gerbang & parkiran depan (+Z) landai mulus di y = 0
+    const gateMaskZ = Math.max(0, Math.min(1, (half - 0.4 - z) / 5.5));
+    const gateLaneX = Math.max(0, Math.min(1, (Math.abs(x) - 4.2) / 4.2));
+    const entranceFlatMask = Math.max(
+      gateMaskZ * gateMaskZ * (3 - 2 * gateMaskZ),
+      gateLaneX * (z < half + 3.5 ? 0.45 : 0.15)
+    );
 
-    // Kemiringan lereng gunung utama (naik ke arah -Z & sedikit ke -X)
-    const northSlope = Math.max(0, (half - z) / GRID_SIZE) * 1.38;
-    const westRidge = Math.max(0, (-x + 2) / (GRID_SIZE * 1.3)) * 0.42;
-    const valleyBowl = Math.pow(Math.abs(x) / half, 1.8) * 0.52;
+    // Lereng bukit lembut di dalam area resort (maks ~1.35 agar nyaman & alami tanpa anak tangga tajam)
+    const normZ = Math.max(0, Math.min(1, (half - z) / GRID_SIZE));
+    const gentleSlope = normZ * normZ * 0.95;
+    const rollingHills =
+      Math.sin(x * 0.21 + 0.6) * Math.cos(z * 0.19 - 0.3) * 0.26 +
+      Math.sin((x * 0.15 - z * 0.14) + 1.2) * 0.18 +
+      Math.cos((x + z) * 0.28) * 0.07;
 
-    // Kontur perbukitan organik multi-frekuensi
-    const undulation =
-      Math.sin(x * 0.29 + 0.7) * Math.cos(z * 0.26 - 0.4) * 0.34 +
-      Math.sin((x + z) * 0.19) * 0.22 +
-      Math.cos((x - z) * 0.37) * 0.11;
+    let h = Math.max(0, (gentleSlope + rollingHills + 0.12) * entranceFlatMask);
 
-    let h = Math.max(0, (northSlope + westRidge + valleyBowl + undulation) * entranceFlatMask);
-
-    // Di luar grid bangunan: pegunungan tinggi mengelilingi sisi belakang (-Z) & samping (-X/+X)
-    const outX = Math.max(0, Math.abs(x) - (half + 0.7));
-    const outZBack = Math.max(0, -(z + half + 0.7));
-    const outZFront = Math.max(0, z - (half + 4.8));
+    // Pegunungan alami berlapis di luar area resort (belakang -Z & sisi kiri/kanan)
+    const outX = Math.max(0, Math.abs(x) - (half + 1.4));
+    const outZBack = Math.max(0, -(z + half + 1.2));
+    const outZFront = Math.max(0, z - (half + 5.5));
     if (outX > 0 || outZBack > 0) {
-      const distOut = Math.hypot(outX, outZBack);
-      const frontGuard = Math.max(0, Math.min(1, (half + 2.5 - z) / 10));
-      const ridgeNoise =
-        0.72 +
-        0.38 * Math.sin(x * 0.16 + 1.1) * Math.cos(z * 0.15 - 0.6) +
-        0.24 * Math.sin(x * 0.31 - z * 0.23);
-      const mountainRise = Math.pow(distOut, 1.24) * 0.34 * ridgeNoise * frontGuard;
-      h += mountainRise;
+      const distOut = Math.hypot(outX * 0.92, outZBack * 1.05);
+      // Smoothstep agar transisi dari lahan resort ke lereng gunung sangat halus
+      const s = Math.min(1, distOut / 18);
+      const smoothRise = s * s * (3 - 2 * s);
+      const frontGuard = Math.max(0, Math.min(1, (half + 3.5 - z) / 14));
+      const ridgeA = 0.65 + 0.35 * Math.sin(x * 0.11 + 0.9) * Math.cos(z * 0.1 - 0.5);
+      const ridgeB = 0.28 * Math.sin(x * 0.22 - z * 0.18 + 2.1);
+      const ridgeC = 0.14 * Math.cos(x * 0.37 + z * 0.29);
+      const mountainH = (smoothRise * 10.5 + distOut * 0.22) * (ridgeA + ridgeB + ridgeC) * frontGuard;
+      h += Math.max(0, mountainH);
     }
     if (outZFront > 0) {
-      // Turun lembut di lembah depan agar kamera isometrik tetap lapang
-      h = Math.max(-0.4, h - outZFront * 0.04);
+      h = Math.max(-0.35, h - outZFront * 0.03);
     }
     return h;
   }
@@ -6620,27 +6621,37 @@
     scene.add(dirLight);
     scene.add(dirLight.target);
 
-    // 1. Medan Pegunungan Hutan Pinus Cikole (kontur berbukit 3D nyata)
-    const groundGeo = new THREE.PlaneGeometry(116, 116, 84, 84);
+    // 1. Medan Pegunungan Hutan Pinus Cikole (permukaan halus kontinu, tanpa garis tangga kaku)
+    const groundGeo = new THREE.PlaneGeometry(136, 136, 136, 136);
     groundGeo.rotateX(-Math.PI / 2);
     const gPos = groundGeo.attributes.position;
     const gColors = new Float32Array(gPos.count * 3);
-    const lowCol = new THREE.Color(0x2d4e34);
-    const midCol = new THREE.Color(0x26442d);
-    const highCol = new THREE.Color(0x3a4f3c);
-    const rockCol = new THREE.Color(0x566057);
+    const valleyGrass = new THREE.Color(0x4a784c);
+    const forestSlope = new THREE.Color(0x325b3a);
+    const deepPine = new THREE.Color(0x23432c);
+    const highlandMoss = new THREE.Color(0x3d5542);
+    const volcanicRock = new THREE.Color(0x5b675e);
     const tmpC = new THREE.Color();
     for (let i = 0; i < gPos.count; i++) {
       const gx = gPos.getX(i);
       const gz = gPos.getZ(i);
-      const gy = getTerrainElevation(gx, gz) - 0.04;
+      const gy = getTerrainElevation(gx, gz);
       gPos.setY(i, gy);
-      if (gy > 4.2) {
-        tmpC.copy(highCol).lerp(rockCol, Math.min(1, (gy - 4.2) / 4.5));
-      } else if (gy > 1.4) {
-        tmpC.copy(midCol).lerp(highCol, Math.min(1, (gy - 1.4) / 2.8));
+
+      const radial = Math.hypot(gx, gz);
+      const microNoise = 0.5 + 0.5 * Math.sin(gx * 0.27 + gz * 0.23);
+      if (gy > 6.2) {
+        tmpC.copy(highlandMoss).lerp(volcanicRock, Math.min(1, (gy - 6.2) / 5.5));
+      } else if (gy > 2.4) {
+        tmpC.copy(deepPine).lerp(highlandMoss, Math.min(1, (gy - 2.4) / 3.8));
+      } else if (gy > 0.65) {
+        tmpC.copy(forestSlope).lerp(deepPine, Math.min(1, (gy - 0.65) / 1.75));
       } else {
-        tmpC.copy(lowCol).lerp(midCol, Math.min(1, Math.max(0, gy) / 1.4));
+        tmpC.copy(valleyGrass).lerp(forestSlope, Math.min(1, gy / 0.65));
+      }
+      // Sedikit variasi lumut & tanah hangat di sekitar lembah resort
+      if (radial < GRID_SIZE * 0.72) {
+        tmpC.lerp(valleyGrass, 0.28 * microNoise);
       }
       gColors[i * 3] = tmpC.r;
       gColors[i * 3 + 1] = tmpC.g;
@@ -6653,59 +6664,139 @@
       new THREE.MeshStandardMaterial({
         map: textures.outerForestFloor,
         vertexColors: true,
-        roughness: 0.9,
+        roughness: 0.92,
         metalness: 0.02,
-        flatShading: true,
       })
     );
     groundMesh.receiveShadow = true;
     scene.add(groundMesh);
 
-    // Puncak-puncak Pegunungan Cikole / Tangkuban Parahu di latar belakang (-Z & -X)
+    // Punggungan Pegunungan Organik (bingkai cakrawala pegunungan Cikole di latar belakang -Z & -X)
     const mountainGroup = new THREE.Group();
-    const mountainSpecs = [
-      { x: -16, z: -24, r: 9.5, h: 12.5, col: 0x223e2b },
-      { x: -3, z: -27, r: 11.5, h: 15.0, col: 0x1e3827 },
-      { x: 11, z: -25, r: 10.0, h: 13.2, col: 0x24422e },
-      { x: 22, z: -18, r: 8.8, h: 10.6, col: 0x274732 },
-      { x: -24, z: -13, r: 9.0, h: 11.4, col: 0x213d2a },
-      { x: -26, z: 0, r: 8.5, h: 9.8, col: 0x264430 },
-      { x: -22, z: 12, r: 7.4, h: 7.6, col: 0x294934 },
-      { x: 24, z: -5, r: 8.2, h: 9.0, col: 0x264631 },
+    const ridgeDefs = [
+      { x: -22, z: -26, rx: 18, ry: 11.5, rz: 14, col: 0x244330, seed: 1.2 },
+      { x: -4, z: -29, rx: 22, ry: 13.8, rz: 15, col: 0x1e3a2a, seed: 2.7 },
+      { x: 14, z: -27, rx: 19, ry: 11.8, rz: 14, col: 0x274734, seed: 4.1 },
+      { x: -28, z: -11, rx: 15, ry: 9.8, rz: 17, col: 0x23412f, seed: 5.5 },
+      { x: -27, z: 7, rx: 13, ry: 6.8, rz: 14, col: 0x2b4b36, seed: 6.8 },
     ];
-    const mistCapMat = new THREE.MeshStandardMaterial({
-      color: 0x5c7265,
-      roughness: 0.94,
-      flatShading: true,
-    });
-    for (const ms of mountainSpecs) {
-      const baseY = getTerrainElevation(ms.x, ms.z) - 1.2;
-      const peakMesh = new THREE.Mesh(
-        new THREE.ConeGeometry(ms.r, ms.h, 7),
+    for (const rd of ridgeDefs) {
+      const rGeo = new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52);
+      const rp = rGeo.attributes.position;
+      const rCols = new Float32Array(rp.count * 3);
+      const baseC = new THREE.Color(rd.col);
+      const peakC = new THREE.Color(0x4c6659);
+      for (let i = 0; i < rp.count; i++) {
+        const vx = rp.getX(i);
+        const vy = rp.getY(i);
+        const vz = rp.getZ(i);
+        const wave =
+          1 +
+          0.16 * Math.sin(vx * 3.4 + rd.seed) * Math.cos(vz * 3.1 - rd.seed) +
+          0.09 * Math.cos((vx + vz) * 5.2 + rd.seed);
+        const px = vx * rd.rx * wave;
+        const pz = vz * rd.rz * wave;
+        const py = Math.pow(Math.max(0, vy), 0.85) * rd.ry * (0.9 + 0.14 * wave);
+        rp.setXYZ(i, px, py, pz);
+        tmpC.copy(baseC).lerp(peakC, Math.pow(Math.max(0, vy), 1.35) * 0.65);
+        rCols[i * 3] = tmpC.r;
+        rCols[i * 3 + 1] = tmpC.g;
+        rCols[i * 3 + 2] = tmpC.b;
+      }
+      rGeo.setAttribute("color", new THREE.BufferAttribute(rCols, 3));
+      rGeo.computeVertexNormals();
+      const ridgeMesh = new THREE.Mesh(
+        rGeo,
         new THREE.MeshStandardMaterial({
-          color: ms.col,
-          roughness: 0.92,
-          flatShading: true,
+          vertexColors: true,
+          roughness: 0.95,
+          metalness: 0.0,
         })
       );
-      peakMesh.position.set(ms.x, baseY + ms.h * 0.45, ms.z);
-      peakMesh.rotation.y = (ms.x * 0.3 + ms.z * 0.2) % Math.PI;
-      peakMesh.receiveShadow = true;
-      mountainGroup.add(peakMesh);
+      ridgeMesh.position.set(rd.x, getTerrainElevation(rd.x, rd.z) - 2.4, rd.z);
+      ridgeMesh.receiveShadow = true;
+      mountainGroup.add(ridgeMesh);
+    }
 
-      const capMesh = new THREE.Mesh(
-        new THREE.ConeGeometry(ms.r * 0.34, ms.h * 0.3, 7),
-        mistCapMat
-      );
-      capMesh.position.set(ms.x, baseY + ms.h * 0.81, ms.z);
-      capMesh.rotation.y = peakMesh.rotation.y;
-      mountainGroup.add(capMesh);
+    // Kabut Pegunungan Cikole tipis yang melayang lembut di lereng belakang
+    const mistTex = makeCanvasTex(256, 128, (ctx, w, h) => {
+      const grad = ctx.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, w * 0.48);
+      grad.addColorStop(0, "rgba(225, 240, 234, 0.34)");
+      grad.addColorStop(0.55, "rgba(195, 222, 214, 0.15)");
+      grad.addColorStop(1, "rgba(195, 222, 214, 0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+    });
+    const mistMat = new THREE.MeshBasicMaterial({
+      map: mistTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+    });
+    const mistPlacements = [
+      { x: -16, y: 5.5, z: -21, sx: 22, sy: 6.5 },
+      { x: 4, y: 6.4, z: -24, sx: 26, sy: 7.2 },
+      { x: 19, y: 5.2, z: -19, sx: 20, sy: 6.0 },
+      { x: -24, y: 4.8, z: -7, sx: 18, sy: 5.5 },
+    ];
+    for (const mp of mistPlacements) {
+      const mPlane = new THREE.Mesh(new THREE.PlaneGeometry(mp.sx, mp.sy), mistMat);
+      mPlane.position.set(mp.x, mp.y, mp.z);
+      mPlane.lookAt(24, mp.y + 4, 24);
+      mountainGroup.add(mPlane);
     }
     scene.add(mountainGroup);
 
-    // Jalan masuk tanah dari sisi +Z menuju area grid (tetap datar di y = 0)
+    // Bebatuan vulkanik berlumut di sekitar lereng & batas resort (InstancedMesh, 1 draw call)
+    const rockRand = mulberry32(4242);
+    const rockSpecs = [];
+    for (let i = 0; i < 180 && rockSpecs.length < 65; i++) {
+      const rx = (rockRand() - 0.5) * 44;
+      const rz = (rockRand() - 0.5) * 44;
+      const insideGrid = Math.abs(rx) < GRID_SIZE / 2 + 0.65 && Math.abs(rz) < GRID_SIZE / 2 + 0.65;
+      const inEntrance = rz > GRID_SIZE / 2 + 0.2 && Math.abs(rx) < 4.5;
+      if (insideGrid || inEntrance) continue;
+      rockSpecs.push({
+        x: rx,
+        y: getTerrainElevation(rx, rz),
+        z: rz,
+        sx: 0.35 + rockRand() * 0.75,
+        sy: 0.22 + rockRand() * 0.42,
+        sz: 0.35 + rockRand() * 0.72,
+        ry: rockRand() * Math.PI * 2,
+        hex: rockRand() > 0.45 ? 0x5c645d : 0x4b564e,
+      });
+    }
+    if (rockSpecs.length > 0) {
+      const rockGeo = new THREE.DodecahedronGeometry(0.55, 1);
+      const rockMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.94,
+        metalness: 0.04,
+      });
+      const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockSpecs.length);
+      rockInst.castShadow = true;
+      rockInst.receiveShadow = true;
+      const rDummy = new THREE.Object3D();
+      const rCol = new THREE.Color();
+      for (let i = 0; i < rockSpecs.length; i++) {
+        const rk = rockSpecs[i];
+        rDummy.position.set(rk.x, rk.y + rk.sy * 0.18, rk.z);
+        rDummy.rotation.set(0.15, rk.ry, 0.1);
+        rDummy.scale.set(rk.sx, rk.sy, rk.sz);
+        rDummy.updateMatrix();
+        rockInst.setMatrixAt(i, rDummy.matrix);
+        rockInst.setColorAt(i, rCol.setHex(rk.hex));
+      }
+      rockInst.instanceMatrix.needsUpdate = true;
+      if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
+      scene.add(rockInst);
+    }
+
+    // Jalan masuk tanah dari sisi +Z menuju area grid (datar mulus mengikuti elevasi)
     const entranceMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.6, 0.05, 16),
+      new THREE.BoxGeometry(1.65, 0.05, 16),
       new THREE.MeshStandardMaterial({
         map: textures.pineSoil,
         color: 0xd0ba9f,
@@ -6723,16 +6814,46 @@
     threeState.parkingGroup = parkingGroup;
     scene.add(parkingGroup);
 
-    // 2. Grid 18x18 Terasering Pegunungan (blok tanah berundak mengikuti kontur gunung)
-    const tileHeight = 2.8;
-    const tileGeo = new THREE.BoxGeometry(0.985, tileHeight, 0.985);
+    // 2. Grid 18x18 Mengikuti Kontur Halus Pegunungan (tanpa kotak berundak kaku)
     const dirtMats = [
-      new THREE.MeshStandardMaterial({ map: textures.pineSoil, color: 0xe6d6c3, roughness: 0.86, metalness: 0.02 }),
-      new THREE.MeshStandardMaterial({ map: textures.pineSoil, color: 0xd5c2ad, roughness: 0.86, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({
+        map: textures.pineSoil,
+        color: 0xe6d6c3,
+        roughness: 0.88,
+        metalness: 0.02,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+      new THREE.MeshStandardMaterial({
+        map: textures.pineSoil,
+        color: 0xd8c6b2,
+        roughness: 0.88,
+        metalness: 0.02,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
     ];
     const grassMats = [
-      new THREE.MeshStandardMaterial({ map: textures.forestGrass, color: 0xdff0df, roughness: 0.85, metalness: 0.02 }),
-      new THREE.MeshStandardMaterial({ map: textures.forestGrass, color: 0xc8dec9, roughness: 0.85, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({
+        map: textures.forestGrass,
+        color: 0xdff0df,
+        roughness: 0.88,
+        metalness: 0.02,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+      new THREE.MeshStandardMaterial({
+        map: textures.forestGrass,
+        color: 0xcbe0cc,
+        roughness: 0.88,
+        metalness: 0.02,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
     ];
 
     const gridGroup = new THREE.Group();
@@ -6741,18 +6862,57 @@
       for (let c = 0; c < GRID_SIZE; c++) {
         const v = state.tileVariants[r][c];
         const mat = v.isDirt ? dirtMats[v.shade] : grassMats[v.shade];
-        const tileMesh = new THREE.Mesh(tileGeo, mat);
         const pos = tileToWorld(r, c);
         const elev = getTileElevation(r, c);
-        // Permukaan atas blok berada tepat di y = elev + 0.03 sehingga teras gunung solid tanpa celah
-        tileMesh.position.set(pos.x, elev + 0.03 - tileHeight / 2, pos.z);
+
+        // Setiap petak melengkung halus mengikuti kontur permukaan pegunungan
+        const tGeo = new THREE.PlaneGeometry(0.99, 0.99, 2, 2);
+        tGeo.rotateX(-Math.PI / 2);
+        const tp = tGeo.attributes.position;
+        for (let vi = 0; vi < tp.count; vi++) {
+          const wx = pos.x + tp.getX(vi);
+          const wz = pos.z + tp.getZ(vi);
+          tp.setY(vi, getTerrainElevation(wx, wz) + 0.022);
+        }
+        tGeo.computeVertexNormals();
+
+        const tileMesh = new THREE.Mesh(tGeo, mat);
+        tileMesh.position.set(pos.x, 0, pos.z);
         tileMesh.receiveShadow = true;
-        tileMesh.castShadow = false;
         tileMesh.userData = { r, c, elev };
         gridGroup.add(tileMesh);
         gridTileMeshes.push(tileMesh);
       }
     }
+
+    // Garis kontur grid tipis mengikuti lengkungan bukit agar batas petak mudah dibaca
+    const gridLinePts = [];
+    const halfGrid = GRID_SIZE / 2;
+    const lineSamples = GRID_SIZE * 2;
+    for (let i = 0; i <= GRID_SIZE; i++) {
+      const coord = -halfGrid + i;
+      for (let s = 0; s < lineSamples; s++) {
+        const a = -halfGrid + (s / lineSamples) * GRID_SIZE;
+        const b = -halfGrid + ((s + 1) / lineSamples) * GRID_SIZE;
+        gridLinePts.push(
+          a, getTerrainElevation(a, coord) + 0.032, coord,
+          b, getTerrainElevation(b, coord) + 0.032, coord,
+          coord, getTerrainElevation(coord, a) + 0.032, a,
+          coord, getTerrainElevation(coord, b) + 0.032, b
+        );
+      }
+    }
+    const contourGridGeo = new THREE.BufferGeometry();
+    contourGridGeo.setAttribute("position", new THREE.Float32BufferAttribute(gridLinePts, 3));
+    const contourGridLines = new THREE.LineSegments(
+      contourGridGeo,
+      new THREE.LineBasicMaterial({
+        color: 0xf4c95d,
+        transparent: true,
+        opacity: 0.14,
+      })
+    );
+    gridGroup.add(contourGridLines);
     scene.add(gridGroup);
 
     // 3. Hutan Pohon Pinus Low-Poly via InstancedMesh di lereng pegunungan sekitar resort
@@ -7043,6 +7203,19 @@
             ? createCabinMesh(getCabinVariant(cell))
             : createFacilityMesh(cell.type);
           const pos = tileToWorld(r, c);
+          if (!isPlantType(cell.type) && cell.type !== "path") {
+            const plinth = new THREE.Mesh(
+              new THREE.BoxGeometry(0.92, 0.32, 0.92),
+              new THREE.MeshStandardMaterial({
+                color: 0x4d4338,
+                roughness: 0.94,
+                metalness: 0.02,
+              })
+            );
+            plinth.position.y = -0.14;
+            plinth.receiveShadow = true;
+            mesh.add(plinth);
+          }
           mesh.position.set(pos.x, getTileElevation(r, c), pos.z);
           threeState.buildingsGroup.add(mesh);
           entry = { key: desiredKey, mesh };
