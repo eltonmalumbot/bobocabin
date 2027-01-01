@@ -6642,95 +6642,256 @@
     return group;
   }
 
-  function createPersonMesh3D(outfitColor, isStaff) {
+  function createPersonMesh3D(outfitColor, isStaff, roleOrSeed = 0) {
     const group = new THREE.Group();
-    const legMat = new THREE.MeshStandardMaterial({ color: 0x2d241e, roughness: 0.9 });
-    const legGeo = new THREE.BoxGeometry(0.06, 0.14, 0.06);
+    const seedNum = typeof roleOrSeed === "number" ? roleOrSeed : 1;
+    const roleId = typeof roleOrSeed === "string" ? roleOrSeed : "";
 
-    const leftLeg = new THREE.Mesh(legGeo, legMat);
-    leftLeg.position.set(-0.055, 0.07, 0);
-    leftLeg.castShadow = true;
-    group.add(leftLeg);
+    const skinPalette = [0xf6d5b8, 0xebc29e, 0xdba982, 0xf2ccb0];
+    const hairPalette = [0x241c17, 0x3b281c, 0x1e1a18, 0x563925, 0x2c221e];
+    const pantsPalette = [0x273444, 0x36302a, 0x2d3a34, 0x3c2f2f];
+    const packPalette = [0xb45309, 0x2b6cb0, 0x2f855a, 0x9b2c2c, 0x6b46c1];
 
-    const rightLeg = new THREE.Mesh(legGeo, legMat);
-    rightLeg.position.set(0.055, 0.07, 0);
-    rightLeg.castShadow = true;
-    group.add(rightLeg);
+    const skinColor = isStaff ? 0xf3cfb0 : skinPalette[seedNum % skinPalette.length];
+    const hairColor = isStaff ? 0x231b15 : hairPalette[(seedNum * 3) % hairPalette.length];
+    const pantsColor = isStaff ? 0x222933 : pantsPalette[seedNum % pantsPalette.length];
 
-    // Badan kapsul kecil low-poly (CapsuleGeometry)
+    const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.68 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.85 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.86 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: isStaff ? 0x18181b : 0xede9df, roughness: 0.78 });
     const bodyMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(outfitColor),
-      roughness: 0.72,
-      flatShading: true,
+      roughness: 0.68,
     });
-    const bodyGeo = THREE.CapsuleGeometry
-      ? new THREE.CapsuleGeometry(0.115, 0.16, 4, 8)
-      : new THREE.CylinderGeometry(0.11, 0.12, 0.3, 8);
-    const body = new THREE.Mesh(bodyGeo, bodyMat);
-    body.position.y = 0.27;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    group.add(body);
 
-    if (isStaff) {
-      const badge = new THREE.Mesh(
-        new THREE.BoxGeometry(0.085, 0.065, 0.03),
-        new THREE.MeshBasicMaterial({ color: 0xf4faf6 })
-      );
-      badge.position.set(0, 0.31, 0.11);
-      group.add(badge);
+    // 1. Kaki + Sepatu (berpivot di pinggul agar ayunan jalan alami)
+    function makeLeg(sideX) {
+      const pivot = new THREE.Group();
+      pivot.position.set(sideX, 0.19, 0);
+      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.038, 0.15, 8), pantsMat);
+      thigh.position.y = -0.075;
+      thigh.castShadow = true;
+      pivot.add(thigh);
+
+      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.045, 0.105), shoeMat);
+      shoe.position.set(0, -0.165, 0.018);
+      shoe.castShadow = true;
+      pivot.add(shoe);
+      return pivot;
     }
 
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.105, 8, 8),
-      new THREE.MeshStandardMaterial({ color: 0xf3d2b3, roughness: 0.72 })
+    const leftLeg = makeLeg(-0.056);
+    const rightLeg = makeLeg(0.056);
+    group.add(leftLeg, rightLeg);
+
+    // 2. Pinggul & Badan (jaket / seragam hangat proporsional)
+    const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.098, 0.07, 10), pantsMat);
+    pelvis.position.y = 0.21;
+    pelvis.castShadow = true;
+    group.add(pelvis);
+
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.102, 0.116, 0.23, 12), bodyMat);
+    torso.position.y = 0.345;
+    torso.castShadow = true;
+    torso.receiveShadow = true;
+    group.add(torso);
+
+    // Kerah baju lembut
+    const collar = new THREE.Mesh(
+      new THREE.TorusGeometry(0.072, 0.018, 6, 12),
+      new THREE.MeshStandardMaterial({ color: isStaff ? 0xf8fafc : 0xe8dfd0, roughness: 0.7 })
     );
-    head.position.y = 0.51;
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = 0.455;
+    group.add(collar);
+
+    // 3. Lengan + Tangan (berpivot di bahu)
+    function makeArm(sideX) {
+      const pivot = new THREE.Group();
+      pivot.position.set(sideX, 0.43, 0);
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.032, 0.17, 8), bodyMat);
+      sleeve.position.y = -0.085;
+      sleeve.castShadow = true;
+      pivot.add(sleeve);
+
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 8), skinMat);
+      hand.position.y = -0.18;
+      pivot.add(hand);
+      return pivot;
+    }
+
+    const leftArm = makeArm(-0.135);
+    const rightArm = makeArm(0.135);
+    group.add(leftArm, rightArm);
+
+    // 4. Kepala + Wajah Ramah (mata & pipi hangat) + Rambut
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.118, 14, 12), skinMat);
+    head.position.y = 0.565;
     head.castShadow = true;
     group.add(head);
 
-    const hair = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      new THREE.MeshStandardMaterial({ color: isStaff ? 0x261d16 : 0x4b3525, roughness: 0.9 })
-    );
-    hair.position.y = 0.52;
-    group.add(hair);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1c1917 });
+    const eyeGeo = new THREE.SphereGeometry(0.016, 6, 6);
+    const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+    leftEye.position.set(-0.04, 0.572, 0.106);
+    const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+    rightEye.position.set(0.04, 0.572, 0.106);
+    group.add(leftEye, rightEye);
 
-    group.userData = { leftLeg, rightLeg, bodyMat, initializedPos: false };
+    const blushMat = new THREE.MeshBasicMaterial({ color: 0xf4a398, transparent: true, opacity: 0.65 });
+    const blushGeo = new THREE.SphereGeometry(0.015, 6, 6);
+    const leftBlush = new THREE.Mesh(blushGeo, blushMat);
+    leftBlush.position.set(-0.068, 0.548, 0.095);
+    leftBlush.scale.set(1.2, 0.65, 0.4);
+    const rightBlush = new THREE.Mesh(blushGeo, blushMat);
+    rightBlush.position.set(0.068, 0.548, 0.095);
+    rightBlush.scale.set(1.2, 0.65, 0.4);
+    group.add(leftBlush, rightBlush);
+
+    // Rambut melengkung rapi di atas & belakang kepala
+    const hairTop = new THREE.Mesh(
+      new THREE.SphereGeometry(0.124, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      hairMat
+    );
+    hairTop.position.set(0, 0.575, -0.008);
+    hairTop.castShadow = true;
+    group.add(hairTop);
+
+    const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.1, 0.08), hairMat);
+    hairBack.position.set(0, 0.535, -0.082);
+    group.add(hairBack);
+
+    // 5. Aksesori Khusus Tamu (ransel glamping & topi kupluk/bucket hat) atau Seragam Staf
+    if (!isStaff) {
+      // Ransel glamping di punggung tamu
+      const packMat = new THREE.MeshStandardMaterial({
+        color: packPalette[seedNum % packPalette.length],
+        roughness: 0.8,
+      });
+      const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.09), packMat);
+      backpack.position.set(0, 0.35, -0.13);
+      backpack.castShadow = true;
+      group.add(backpack);
+
+      const packPocket = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 0.08, 0.03),
+        new THREE.MeshStandardMaterial({ color: 0xe7d7be, roughness: 0.85 })
+      );
+      packPocket.position.set(0, 0.31, -0.18);
+      group.add(packPocket);
+
+      // Sebagian tamu memakai beanie / kupluk hangat Cikole
+      if (seedNum % 3 === 0) {
+        const beanieMat = new THREE.MeshStandardMaterial({
+          color: packPalette[(seedNum + 2) % packPalette.length],
+          roughness: 0.88,
+        });
+        const beanie = new THREE.Mesh(
+          new THREE.SphereGeometry(0.127, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.48),
+          beanieMat
+        );
+        beanie.position.y = 0.585;
+        group.add(beanie);
+        const pom = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), beanieMat);
+        pom.position.y = 0.725;
+        group.add(pom);
+      }
+    } else {
+      // Lencana staf di dada
+      const badge = new THREE.Mesh(
+        new THREE.BoxGeometry(0.065, 0.042, 0.02),
+        new THREE.MeshBasicMaterial({ color: 0xfef3c7 })
+      );
+      badge.position.set(0.038, 0.38, 0.11);
+      group.add(badge);
+
+      if (roleId === "housekeeping") {
+        // Celemek putih housekeeping + kemoceng kecil
+        const apron = new THREE.Mesh(
+          new THREE.BoxGeometry(0.16, 0.17, 0.025),
+          new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.75 })
+        );
+        apron.position.set(0, 0.27, 0.112);
+        group.add(apron);
+      } else if (roleId === "gardener") {
+        // Topi jerami lebar khas tukang kebun
+        const strawMat = new THREE.MeshStandardMaterial({ color: 0xd9b36c, roughness: 0.9 });
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.018, 14), strawMat);
+        brim.position.y = 0.655;
+        brim.castShadow = true;
+        group.add(brim);
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.125, 0.075, 12), strawMat);
+        crown.position.y = 0.695;
+        group.add(crown);
+      } else if (roleId === "technician") {
+        // Helm proyek kuning teknisi + sabuk alat
+        const helmetMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.38 });
+        const helmet = new THREE.Mesh(
+          new THREE.SphereGeometry(0.132, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52),
+          helmetMat
+        );
+        helmet.position.y = 0.59;
+        helmet.castShadow = true;
+        group.add(helmet);
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.018, 0.07), helmetMat);
+        visor.position.set(0, 0.605, 0.12);
+        group.add(visor);
+      } else if (roleId === "reception") {
+        // Dasi kupu-kupu & rompi rapi resepsionis
+        const tie = new THREE.Mesh(
+          new THREE.BoxGeometry(0.055, 0.028, 0.025),
+          new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.6 })
+        );
+        tie.position.set(0, 0.445, 0.108);
+        group.add(tie);
+      }
+    }
+
+    group.userData = { leftLeg, rightLeg, leftArm, rightArm, bodyMat, initializedPos: false };
     return group;
   }
 
   function createChefMesh3D() {
-    const group = createPersonMesh3D("#f8fafc", true);
+    const group = createPersonMesh3D("#f8fafc", true, "chef");
+
+    // Kancing jaket koki & syal merah kecil
+    const btnMat = new THREE.MeshBasicMaterial({ color: 0x334155 });
+    for (let i = 0; i < 3; i++) {
+      const btn = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 6), btnMat);
+      btn.position.set(0, 0.40 - i * 0.055, 0.114);
+      group.add(btn);
+    }
 
     // Topi chef putih (toque)
-    const hatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
-    const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.09, 0.09, 8), hatMat);
-    hatBand.position.y = 0.63;
+    const hatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 });
+    const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.1, 0.095, 12), hatMat);
+    hatBand.position.y = 0.69;
     hatBand.castShadow = true;
     group.add(hatBand);
 
-    const hatPuff = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), hatMat);
-    hatPuff.position.y = 0.71;
+    const hatPuff = new THREE.Mesh(new THREE.SphereGeometry(0.125, 12, 8), hatMat);
+    hatPuff.position.y = 0.77;
+    hatPuff.scale.set(1.05, 0.85, 1.05);
     hatPuff.castShadow = true;
     group.add(hatPuff);
 
-    // Nampan makanan kecil di tangan depan (tampil saat mengantar)
+    // Nampan makanan perak berkilau di depan (tampil saat mengantar)
     const trayGroup = new THREE.Group();
     const tray = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.11, 0.09, 0.025, 10),
-      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.3, roughness: 0.35 })
+      new THREE.CylinderGeometry(0.12, 0.1, 0.024, 12),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.4, roughness: 0.3 })
     );
     trayGroup.add(tray);
 
     const foodCloche = new THREE.Mesh(
-      new THREE.SphereGeometry(0.065, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 })
+      new THREE.SphereGeometry(0.075, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.25, roughness: 0.35 })
     );
-    foodCloche.position.y = 0.01;
+    foodCloche.position.y = 0.012;
     trayGroup.add(foodCloche);
 
-    trayGroup.position.set(0, 0.31, 0.2);
+    trayGroup.position.set(0, 0.34, 0.22);
     group.add(trayGroup);
 
     group.userData.trayGroup = trayGroup;
@@ -7935,7 +8096,7 @@
       activeGuestIds.add(g.id);
       let mesh = threeState.guestMeshes.get(g.id);
       if (!mesh) {
-        mesh = createPersonMesh3D(g.color, false);
+        mesh = createPersonMesh3D(g.color, false, g.id);
         threeState.charactersGroup.add(mesh);
         threeState.guestMeshes.set(g.id, mesh);
       }
@@ -7956,8 +8117,8 @@
       const isMoving =
         canMove &&
         (g.state === "to_cabin" || g.state === "to_entrance" || g.state === "leaving");
-      const bounce = isMoving ? Math.abs(Math.sin(g.bobPhase)) * 0.07 : 0;
-      const swing = isMoving ? Math.sin(g.bobPhase) * 0.6 : 0;
+      const bounce = isMoving ? Math.abs(Math.sin(g.bobPhase)) * 0.055 : 0;
+      const swing = isMoving ? Math.sin(g.bobPhase) * 0.55 : 0;
 
       interpolateCharacterTransform(
         mesh,
@@ -7970,6 +8131,10 @@
       );
       mesh.userData.leftLeg.rotation.x = swing;
       mesh.userData.rightLeg.rotation.x = -swing;
+      if (mesh.userData.leftArm && mesh.userData.rightArm) {
+        mesh.userData.leftArm.rotation.x = -swing * 0.72;
+        mesh.userData.rightArm.rotation.x = swing * 0.72;
+      }
     }
 
     for (const [id, mesh] of threeState.guestMeshes.entries()) {
@@ -7987,7 +8152,7 @@
       const roleColor = STAFF_ROLES[s.role] ? STAFF_ROLES[s.role].color : s.color;
       let mesh = threeState.staffMeshes.get(s.id);
       if (!mesh) {
-        mesh = createPersonMesh3D(roleColor, true);
+        mesh = createPersonMesh3D(roleColor, true, s.role);
         threeState.charactersGroup.add(mesh);
         threeState.staffMeshes.set(s.id, mesh);
       }
@@ -7999,11 +8164,11 @@
         !isWorking &&
         (s.state === "moving" || Math.hypot(s.targetX - s.x, s.targetY - s.y) > 3.5);
       const bounce = isMoving
-        ? Math.abs(Math.sin(s.bobPhase)) * 0.07
+        ? Math.abs(Math.sin(s.bobPhase)) * 0.055
         : isWorking
-          ? Math.abs(Math.sin(state.elapsedTime * 12)) * 0.04
+          ? Math.abs(Math.sin(state.elapsedTime * 12)) * 0.035
           : 0;
-      const swing = isMoving ? Math.sin(s.bobPhase) * 0.6 : 0;
+      const swing = isMoving ? Math.sin(s.bobPhase) * 0.55 : 0;
 
       interpolateCharacterTransform(
         mesh,
@@ -8016,6 +8181,16 @@
       );
       mesh.userData.leftLeg.rotation.x = swing;
       mesh.userData.rightLeg.rotation.x = -swing;
+      if (mesh.userData.leftArm && mesh.userData.rightArm) {
+        if (isWorking) {
+          const workSwing = Math.sin(state.elapsedTime * 14) * 0.45;
+          mesh.userData.leftArm.rotation.x = -0.6 + workSwing;
+          mesh.userData.rightArm.rotation.x = -0.6 - workSwing;
+        } else {
+          mesh.userData.leftArm.rotation.x = -swing * 0.72;
+          mesh.userData.rightArm.rotation.x = swing * 0.72;
+        }
+      }
     }
 
     for (const [id, mesh] of threeState.staffMeshes.entries()) {
@@ -8037,14 +8212,15 @@
       }
 
       mesh.visible = true;
+      const holdingTray = chef.state === "delivering";
       if (mesh.userData.trayGroup) {
-        mesh.userData.trayGroup.visible = chef.state === "delivering";
+        mesh.userData.trayGroup.visible = holdingTray;
       }
 
       const wp = pixelToWorld(chef.x, chef.y);
       const isMoving = canMove && (chef.state === "delivering" || chef.state === "returning");
-      const bounce = isMoving ? Math.abs(Math.sin(chef.bobPhase)) * 0.07 : 0;
-      const swing = isMoving ? Math.sin(chef.bobPhase) * 0.6 : 0;
+      const bounce = isMoving ? Math.abs(Math.sin(chef.bobPhase)) * 0.055 : 0;
+      const swing = isMoving ? Math.sin(chef.bobPhase) * 0.55 : 0;
 
       interpolateCharacterTransform(
         mesh,
@@ -8057,6 +8233,15 @@
       );
       mesh.userData.leftLeg.rotation.x = swing;
       mesh.userData.rightLeg.rotation.x = -swing;
+      if (mesh.userData.leftArm && mesh.userData.rightArm) {
+        if (holdingTray) {
+          mesh.userData.leftArm.rotation.x = -0.85;
+          mesh.userData.rightArm.rotation.x = -0.85;
+        } else {
+          mesh.userData.leftArm.rotation.x = -swing * 0.72;
+          mesh.userData.rightArm.rotation.x = swing * 0.72;
+        }
+      }
     }
 
     for (const [id, mesh] of threeState.chefMeshes.entries()) {
