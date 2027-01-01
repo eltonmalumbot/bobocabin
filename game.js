@@ -10,7 +10,7 @@
   // =========================================================================
   const ECONOMY = {
     startingBalance: 5000,
-    dayDurationSec: 24, // 1 hari = 24 detik pada kecepatan 1x
+    dayDurationSec: 42, // 1 hari = 42 detik pada kecepatan 1x (lebih santai & nyaman)
     effectiveBonusHoursPerDay: 3, // jam efektif bonus fasilitas/hari agar seimbang
     manualCleanSeconds: 3,
     winTotalProfit: 20000,
@@ -65,12 +65,12 @@
       upgradeCosts: [300, 450, 600], // 3->4 (300), 4->5 (450), 5->6 (600)
       parkSeconds: 2,
       maxWaitSeconds: 10,
-      driveInSeconds: 1.0,
-      driveOutSeconds: 1.0,
+      driveInSeconds: 1.5,
+      driveOutSeconds: 1.5,
     },
     food: {
       bonus: 15,
-      chefSpeed: 88,
+      chefSpeed: 52,
     },
     plant: {
       maxHealth: 6, // 6 -> 5 -> 4 -> 3 (4 hari sehat, layu di hari ke-5 saat <= 2)
@@ -272,7 +272,7 @@
       cost: ECONOMY.staff.housekeeping.hireCost,
       wage: ECONOMY.staff.housekeeping.dailyWage,
       color: "#4da3ff", // Biru housekeeping
-      speed: 78,
+      speed: 46,
       requiredFacility: ["housekeeping_room"],
       requiredLabel: "Ruang HK",
     },
@@ -282,7 +282,7 @@
       cost: ECONOMY.staff.reception.hireCost,
       wage: ECONOMY.staff.reception.dailyWage,
       color: "#fb8c3c", // Oranye reception
-      speed: 74,
+      speed: 44,
       requiredFacility: ["reception_kitchen", "reception"],
       requiredLabel: "Resepsionis & Dapur",
     },
@@ -302,7 +302,7 @@
       cost: ECONOMY.staff.room_service.hireCost,
       wage: ECONOMY.staff.room_service.dailyWage,
       color: "#e05a6d", // Merah hangat room service
-      speed: 82,
+      speed: 48,
     },
     gardener: {
       id: "gardener",
@@ -310,7 +310,7 @@
       cost: ECONOMY.staff.gardener.hireCost,
       wage: ECONOMY.staff.gardener.dailyWage,
       color: "#40b873", // Hijau gardener
-      speed: 64,
+      speed: 40,
     },
     technician: {
       id: "technician",
@@ -318,7 +318,7 @@
       cost: ECONOMY.staff.technician.hireCost,
       wage: ECONOMY.staff.technician.dailyWage,
       color: "#eab308", // Kuning teknisi
-      speed: 76,
+      speed: 46,
       requiredFacility: ["technician_room"],
       requiredLabel: "Ruang Teknisi",
     },
@@ -2036,7 +2036,7 @@
         y: entryPx.y,
         targetX: targetPos.x,
         targetY: targetPos.y,
-        speed: 68 + Math.random() * 24,
+        speed: 40 + Math.random() * 14,
         state: freeSlot !== null ? "parking_in" : "parking_wait",
         cabin: { r: available.r, c: available.c },
         parkingSlot: freeSlot,
@@ -2088,7 +2088,7 @@
         y: start.y,
         targetX: gate.x + jitterX * 0.5,
         targetY: gate.y,
-        speed: 65 + Math.random() * 20,
+        speed: 38 + Math.random() * 12,
         state: "to_entrance",
         cabin: null,
         parkingSlot: null,
@@ -2921,10 +2921,11 @@
       }
     }
 
-    // Pulihkan staf (geser referensi kabin jika migrasi dari grid lama)
+    // Pulihkan staf (geser referensi kabin jika migrasi dari grid lama & sesuaikan kecepatan jalan santai)
     state.staff = Array.isArray(data.staff)
       ? data.staff.map((s) => ({
           ...s,
+          speed: STAFF_ROLES[s.role] ? STAFF_ROLES[s.role].speed : Math.min(48, s.speed || 44),
           cabin: s.cabin ? { r: s.cabin.r + gridOffset, c: s.cabin.c + gridOffset } : null,
           bobPhase: Math.random() * Math.PI * 2,
         }))
@@ -2934,6 +2935,7 @@
     state.guests = Array.isArray(data.guests)
       ? data.guests.map((g) => ({
           ...g,
+          speed: Math.min(54, g.speed || 44),
           cabin: g.cabin ? { r: g.cabin.r + gridOffset, c: g.cabin.c + gridOffset } : null,
           bobPhase: Math.random() * Math.PI * 2,
         }))
@@ -3931,7 +3933,7 @@
           const step = Math.min(dist, g.speed * checkInSpeedMult * scaledDt);
           g.x += (dx / dist) * step;
           g.y += (dy / dist) * step;
-          g.bobPhase += scaledDt * 11 * checkInSpeedMult;
+          g.bobPhase += scaledDt * 7.5 * checkInSpeedMult;
         }
       } else if (g.state === "staying") {
         const cell = g.cabin ? state.grid[g.cabin.r][g.cabin.c] : null;
@@ -4022,7 +4024,7 @@
           const step = Math.min(dist, g.speed * scaledDt);
           g.x += (dx / dist) * step;
           g.y += (dy / dist) * step;
-          g.bobPhase += scaledDt * 11;
+          g.bobPhase += scaledDt * 7.5;
         }
       } else if (g.state === "turned_away") {
         g.waitTimer -= scaledDt;
@@ -4042,7 +4044,7 @@
           const step = Math.min(dist, g.speed * scaledDt);
           g.x += (dx / dist) * step;
           g.y += (dy / dist) * step;
-          g.bobPhase += scaledDt * 11;
+          g.bobPhase += scaledDt * 7.5;
         }
       }
     }
@@ -4139,7 +4141,7 @@
             const step = Math.min(dist, s.speed * scaledDt);
             s.x += (dx / dist) * step;
             s.y += (dy / dist) * step;
-            s.bobPhase += scaledDt * 12;
+            s.bobPhase += scaledDt * 7.5;
           }
         } else if (s.state === "working") {
           anyWorking = true;
@@ -4227,7 +4229,7 @@
             const step = Math.min(dist, s.speed * scaledDt);
             s.x += (dx / dist) * step;
             s.y += (dy / dist) * step;
-            s.bobPhase += scaledDt * 12;
+            s.bobPhase += scaledDt * 7.5;
           }
         } else if (s.state === "working") {
           anyWorking = true;
@@ -4440,7 +4442,7 @@
             const step = Math.min(dist, s.speed * scaledDt);
             s.x += (dx / dist) * step;
             s.y += (dy / dist) * step;
-            s.bobPhase += scaledDt * 12;
+            s.bobPhase += scaledDt * 7.5;
           }
         } else if (s.state === "working") {
           anyWorking = true;
@@ -4668,7 +4670,7 @@
           const step = Math.min(dist, chefSpeed * scaledDt);
           chef.x += (dx / dist) * step;
           chef.y += (dy / dist) * step;
-          chef.bobPhase += scaledDt * 12;
+          chef.bobPhase += scaledDt * 7.5;
         }
       } else if (chef.state === "returning") {
         chef.targetX = kPos.x;
@@ -4685,7 +4687,7 @@
           const step = Math.min(dist, chefSpeed * scaledDt);
           chef.x += (dx / dist) * step;
           chef.y += (dy / dist) * step;
-          chef.bobPhase += scaledDt * 12;
+          chef.bobPhase += scaledDt * 7.5;
         }
       }
     }
