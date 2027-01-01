@@ -73,16 +73,18 @@ body {
   will-change: transform, opacity;
 }
 
-/* HUD Pojok Kiri Atas & Ringkasan Harian */
+/* HUD Pojok Kiri Atas & Ringkasan Harian (ramping & hemat ruang) */
 .hud-left-stack {
   position: fixed;
-  top: calc(14px + env(safe-area-inset-top, 0px));
-  left: calc(14px + env(safe-area-inset-left, 0px));
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   z-index: 10;
-  max-height: calc(100dvh - 104px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  width: 264px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 100px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(244, 201, 93, 0.28) transparent;
@@ -91,17 +93,21 @@ body {
 .hud-top-left {
   background: var(--forest-panel);
   border: 1px solid var(--border-subtle);
-  border-radius: 16px;
-  padding: 11px 14px;
+  border-radius: 14px;
+  padding: 9px 11px;
   backdrop-filter: blur(10px);
   box-shadow: var(--shadow-panel);
-  min-width: 268px;
+  width: 100%;
+  min-width: 0;
   flex-shrink: 0;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .hud-toggle-btn {
-  margin-left: 6px;
+  margin-left: 4px;
+  min-width: 24px;
+  min-height: 24px;
+  font-size: 0.85rem;
   flex-shrink: 0;
 }
 
@@ -111,7 +117,7 @@ body {
 }
 
 .hud-left-stack.collapsed .hud-top-left {
-  padding: 9px 12px;
+  padding: 8px 10px;
 }
 
 .hud-left-stack.collapsed .stats-grid {
@@ -127,29 +133,30 @@ body {
 .brand-badge {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 6px;
+  margin-bottom: 6px;
 }
 
 .goal-badge {
   margin-left: auto;
-  font-size: 0.69rem;
+  font-size: 0.62rem;
   font-weight: 700;
   color: var(--warm-yellow);
   background: rgba(244, 201, 93, 0.14);
   border: 1px solid rgba(244, 201, 93, 0.28);
-  padding: 2px 8px;
+  padding: 1px 6px;
   border-radius: 999px;
+  white-space: nowrap;
 }
 
 .daily-summary-card {
   background: var(--forest-panel);
   border: 1px solid var(--border-subtle);
-  border-radius: 16px;
-  padding: 11px 15px;
+  border-radius: 14px;
+  padding: 8px 11px;
   backdrop-filter: blur(10px);
   box-shadow: var(--shadow-panel);
-  width: 268px;
+  width: 100%;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -2843,4 +2850,103 @@ body.photo-mode .visit-mode-banner {
   font-size: 0.64rem;
   font-weight: 800;
   line-height: 1;
+}
+
+/* Proporsi HUD Kiri Lebih Ringkas & Tidak Menutupi Peta */
+.hud-top-left .brand-title {
+  font-size: 0.76rem;
+}
+
+.hud-top-left .stats-grid {
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.hud-top-left .stat-label {
+  font-size: 0.62rem;
+}
+
+.hud-top-left .stat-value {
+  font-size: 1rem;
+}
+
+.hud-top-left .sub-stats {
+  gap: 3px 5px;
+  font-size: 0.67rem;
+  margin-bottom: 5px;
+}
+
+.hud-top-left .weather-badge,
+.hud-top-left .rating-badge,
+.hud-top-left .event-badge {
+  font-size: 0.64rem;
+  padding: 1px 6px;
+}
+
+.hud-top-left .today-summary {
+  font-size: 0.67rem;
+  padding-top: 4px;
+  margin-bottom: 4px;
+}
+
+.hud-top-left .info-save-actions {
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.hud-top-left .info-save-btn {
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: 0.7rem;
+  border-radius: 8px;
+}
+
+.hud-top-left .parking-upgrade-btn {
+  min-height: 28px;
+  padding: 4px 8px;
+  margin-top: 5px;
+  font-size: 0.69rem;
+  border-radius: 8px;
+}
+
+.hud-top-left .quick-hub-actions {
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.hud-top-left .quick-hub-btn {
+  min-height: 28px;
+  padding: 4px 6px;
+  font-size: 0.67rem;
+  border-radius: 8px;
+}
+
+.hud-top-left .auth-bar {
+  margin-top: 6px;
+  padding-top: 6px;
+}
+
+.hud-top-left .google-login-btn {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 0.73rem;
+}
+
+.hud-top-left .auth-avatar {
+  width: 24px;
+  height: 24px;
+}
+
+.hud-top-left .auth-user-name {
+  font-size: 0.72rem;
+}
+
+.hud-top-left .auth-user-email {
+  font-size: 0.63rem;
+}
+
+.hud-top-left .auth-logout-btn {
+  min-height: 26px;
+  padding: 3px 8px;
+  font-size: 0.68rem;
 }
