@@ -62,6 +62,7 @@
     parking: {
       slots: 3,
       maxSlots: 6,
+      motoSlots: 4,
       upgradeCosts: [300, 450, 600], // 3->4 (300), 4->5 (450), 5->6 (600)
       parkSeconds: 2,
       maxWaitSeconds: 10,
@@ -1124,19 +1125,35 @@
     return CAR_PALETTE[Math.floor(rand() * CAR_PALETTE.length)];
   }
 
-  function getParkingSlotWorldPos(slotIndex) {
+  function isParkingZoneTile(r, c) {
+    // Area parkir mobil & motor berada di dalam gerbang depan resort (2 baris paling depan, bagian tengah)
+    return r >= GRID_SIZE - 2 && c >= 3 && c <= GRID_SIZE - 4;
+  }
+
+  function getParkingSlotWorldPos(slotIndex, vehicleType = "car") {
+    const parkingZ = GRID_SIZE / 2 - 1.15;
+    if (vehicleType === "moto") {
+      const motoCount = ECONOMY.parking.motoSlots || 4;
+      const motoSpacing = 0.66;
+      const motoCenterX = 3.25;
+      return {
+        x: motoCenterX + (slotIndex - (motoCount - 1) / 2) * motoSpacing,
+        z: parkingZ,
+      };
+    }
     const slots = Math.max(ECONOMY.parking.slots, state.parkingSlots || ECONOMY.parking.slots);
-    const spacing = 1.25;
+    const carSpacing = 1.05;
+    const carCenterX = -2.65;
     return {
-      x: (slotIndex - (slots - 1) / 2) * spacing,
-      z: GRID_SIZE / 2 + 1.55,
+      x: carCenterX + (slotIndex - (slots - 1) / 2) * carSpacing,
+      z: parkingZ,
     };
   }
 
   function getParkingEntryWorldPos() {
     return {
-      x: 0,
-      z: GRID_SIZE / 2 + 6.2,
+      x: 0.45,
+      z: GRID_SIZE / 2 + 5.2,
     };
   }
 
@@ -1144,8 +1161,8 @@
     const col = (queueIdx % 3) - 1;
     const row = Math.floor(queueIdx / 3);
     return {
-      x: col * 0.95,
-      z: GRID_SIZE / 2 + 3.55 + row * 1.15,
+      x: 0.45 + col * 0.9,
+      z: GRID_SIZE / 2 + 2.4 + row * 1.15,
     };
   }
 
@@ -1159,11 +1176,16 @@
     };
   }
 
-  function findFreeParkingSlot() {
-    const slots = Math.max(ECONOMY.parking.slots, state.parkingSlots || ECONOMY.parking.slots);
+  function findFreeParkingSlot(vehicleType = "car") {
+    const isMoto = vehicleType === "moto";
+    const slots = isMoto
+      ? ECONOMY.parking.motoSlots || 4
+      : Math.max(ECONOMY.parking.slots, state.parkingSlots || ECONOMY.parking.slots);
     const occupied = new Set();
     for (const g of state.guests) {
+      const gType = g.vehicleType || "car";
       if (
+        gType === (isMoto ? "moto" : "car") &&
         (g.state === "parking_in" || g.state === "parked") &&
         typeof g.parkingSlot === "number"
       ) {
@@ -1199,34 +1221,101 @@
     }
 
     const slotCount = Math.max(ECONOMY.parking.slots, state.parkingSlots || ECONOMY.parking.slots);
-    const parkingZ = GRID_SIZE / 2 + 1.55;
-    const slotSpacing = 1.25;
-    const parkingW = slotCount * slotSpacing + 0.65;
-    const parkingD = 1.95;
+    const motoCount = ECONOMY.parking.motoSlots || 4;
+    const parkingZ = GRID_SIZE / 2 - 1.15;
+    const baseY = Math.max(0.02, getTerrainElevation(0, parkingZ));
 
-    const asphaltMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(parkingW, 0.045, parkingD),
-      new THREE.MeshStandardMaterial({ color: 0x3b4047, roughness: 0.92 })
-    );
-    asphaltMesh.position.set(0, 0.004, parkingZ);
-    asphaltMesh.receiveShadow = true;
-    grp.add(asphaltMesh);
-
+    const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x353b42, roughness: 0.92 });
+    const borderMat = new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.85 });
     const lineMat = new THREE.MeshBasicMaterial({ color: 0xf1f5f9 });
+    const motoLineMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+
+    // 1. Area Parkir Mobil di dalam gerbang sisi kiri
+    const carSpacing = 1.05;
+    const carCenterX = -2.65;
+    const carLotW = slotCount * carSpacing + 0.55;
+    const carLotD = 1.85;
+
+    const carAsphalt = new THREE.Mesh(new THREE.BoxGeometry(carLotW, 0.06, carLotD), asphaltMat);
+    carAsphalt.position.set(carCenterX, baseY + 0.02, parkingZ);
+    carAsphalt.receiveShadow = true;
+    grp.add(carAsphalt);
+
     for (let i = 0; i <= slotCount; i++) {
-      const lx = (i - slotCount / 2) * slotSpacing;
-      const divider = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.01, 1.38), lineMat);
-      divider.position.set(lx, 0.032, parkingZ - 0.06);
+      const lx = carCenterX + (i - slotCount / 2) * carSpacing;
+      const divider = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, 1.32), lineMat);
+      divider.position.set(lx, baseY + 0.055, parkingZ - 0.08);
       grp.add(divider);
     }
-    const frontLine = new THREE.Mesh(
-      new THREE.BoxGeometry(slotCount * slotSpacing + 0.055, 0.01, 0.055),
+    const carFrontLine = new THREE.Mesh(
+      new THREE.BoxGeometry(slotCount * carSpacing + 0.05, 0.012, 0.05),
       lineMat
     );
-    frontLine.position.set(0, 0.032, parkingZ - 0.74);
-    grp.add(frontLine);
+    carFrontLine.position.set(carCenterX, baseY + 0.055, parkingZ - 0.72);
+    grp.add(carFrontLine);
 
-    // Tiang gerbang kayu + lampu bollard hitam rendah khas Cikole
+    // Pembatas batu/kayu belakang parkiran mobil
+    const carCurb = new THREE.Mesh(new THREE.BoxGeometry(carLotW + 0.1, 0.09, 0.1), borderMat);
+    carCurb.position.set(carCenterX, baseY + 0.05, parkingZ - carLotD / 2);
+    grp.add(carCurb);
+
+    // 2. Area Parkir Khusus Motor di dalam gerbang sisi kanan (dengan kanopi teduh)
+    const motoSpacing = 0.66;
+    const motoCenterX = 3.25;
+    const motoLotW = motoCount * motoSpacing + 0.55;
+    const motoLotD = 1.55;
+
+    const motoAsphalt = new THREE.Mesh(new THREE.BoxGeometry(motoLotW, 0.06, motoLotD), asphaltMat);
+    motoAsphalt.position.set(motoCenterX, baseY + 0.02, parkingZ);
+    motoAsphalt.receiveShadow = true;
+    grp.add(motoAsphalt);
+
+    for (let i = 0; i <= motoCount; i++) {
+      const mx = motoCenterX + (i - motoCount / 2) * motoSpacing;
+      const mDiv = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.012, 1.05), motoLineMat);
+      mDiv.position.set(mx, baseY + 0.055, parkingZ - 0.05);
+      grp.add(mDiv);
+    }
+    const motoFrontLine = new THREE.Mesh(
+      new THREE.BoxGeometry(motoCount * motoSpacing + 0.04, 0.012, 0.045),
+      motoLineMat
+    );
+    motoFrontLine.position.set(motoCenterX, baseY + 0.055, parkingZ - 0.56);
+    grp.add(motoFrontLine);
+
+    // Kanopi kayu ringan peneduh parkiran motor
+    const canopyPostMat = new THREE.MeshStandardMaterial({ color: 0x3f2d21, roughness: 0.85 });
+    const canopyRoofMat = new THREE.MeshStandardMaterial({
+      color: 0x2a4536,
+      roughness: 0.72,
+      transparent: true,
+      opacity: 0.88,
+    });
+    const halfMW = motoLotW / 2 - 0.14;
+    for (const px of [motoCenterX - halfMW, motoCenterX + halfMW]) {
+      for (const pz of [parkingZ - 0.65, parkingZ + 0.58]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.88, 6), canopyPostMat);
+        post.position.set(px, baseY + 0.46, pz);
+        post.castShadow = true;
+        grp.add(post);
+      }
+    }
+    const motoRoof = new THREE.Mesh(new THREE.BoxGeometry(motoLotW + 0.18, 0.05, motoLotD + 0.1), canopyRoofMat);
+    motoRoof.position.set(motoCenterX, baseY + 0.92, parkingZ - 0.02);
+    motoRoof.rotation.x = 0.07;
+    motoRoof.castShadow = true;
+    grp.add(motoRoof);
+
+    // Jalan penghubung aspal pendek dari gerbang ke area parkir dalam
+    const innerDriveway = new THREE.Mesh(
+      new THREE.BoxGeometry(1.7, 0.05, 2.3),
+      new THREE.MeshStandardMaterial({ color: 0x464b52, roughness: 0.9 })
+    );
+    innerDriveway.position.set(0.45, baseY + 0.015, GRID_SIZE / 2 - 0.15);
+    innerDriveway.receiveShadow = true;
+    grp.add(innerDriveway);
+
+    // Tiang gerbang kayu + lampu bollard hitam rendah khas Cikole di pintu masuk depan
     const gatePostMat = new THREE.MeshStandardMaterial({ color: 0x5c3c26, roughness: 0.9 });
     const bollardMat = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.55, metalness: 0.35 });
     const bollardGlowMat = new THREE.MeshStandardMaterial({
@@ -1235,19 +1324,19 @@
       emissiveIntensity: 0.9,
       roughness: 0.25,
     });
-    for (const gx of [-1.05, 1.05]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.42, 0.11), gatePostMat);
+    for (const gx of [-0.65, 1.55]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.44, 0.11), gatePostMat);
       post.position.set(gx, 0.22, GRID_SIZE / 2 + 0.42);
       post.castShadow = true;
       grp.add(post);
 
       const bollard = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.24, 0.075), bollardMat);
-      bollard.position.set(gx * 1.48, 0.12, GRID_SIZE / 2 + 0.55);
+      bollard.position.set(gx + (gx < 0 ? -0.45 : 0.45), 0.12, GRID_SIZE / 2 + 0.55);
       bollard.castShadow = true;
       grp.add(bollard);
 
       const bollardLens = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.08), bollardGlowMat);
-      bollardLens.position.set(gx * 1.48, 0.21, GRID_SIZE / 2 + 0.55);
+      bollardLens.position.set(gx + (gx < 0 ? -0.45 : 0.45), 0.21, GRID_SIZE / 2 + 0.55);
       grp.add(bollardLens);
     }
 
@@ -1279,7 +1368,7 @@
     signBoard.position.set(0, 0.64, 0);
     signBoard.castShadow = true;
     signGroup.add(signBoard);
-    signGroup.position.set(Math.max(2.35, parkingW / 2 + 0.72), 0, GRID_SIZE / 2 + 0.42);
+    signGroup.position.set(2.95, 0, GRID_SIZE / 2 + 0.55);
     grp.add(signGroup);
   }
 
@@ -2001,7 +2090,7 @@
     }
   }
 
-  function spawnDepartingCar(fromX, fromZ, color) {
+  function spawnDepartingCar(fromX, fromZ, color, vehicleType = "car") {
     const entry = getParkingEntryWorldPos();
     state.departingCars.push({
       id: `dep_${state.nextCarId++}`,
@@ -2012,6 +2101,7 @@
       progress: 0,
       duration: ECONOMY.parking.driveOutSeconds,
       color,
+      vehicleType,
     });
   }
 
@@ -2025,7 +2115,8 @@
     if (available) {
       available.cell.reservedBy = id;
       const targetPos = tileToPixelCenter(available.r, available.c);
-      const freeSlot = findFreeParkingSlot();
+      const vehicleType = Math.random() < 0.42 ? "moto" : "car";
+      const freeSlot = findFreeParkingSlot(vehicleType);
       const carColor = getCarColorForGuest(id);
       const entryWorld = getParkingEntryWorldPos();
       const entryPx = worldToPixel(entryWorld.x, entryWorld.z);
@@ -2039,6 +2130,7 @@
         speed: 40 + Math.random() * 14,
         state: freeSlot !== null ? "parking_in" : "parking_wait",
         cabin: { r: available.r, c: available.c },
+        vehicleType,
         parkingSlot: freeSlot,
         parkingProgress: 0,
         parkTimer: ECONOMY.parking.parkSeconds,
@@ -3543,6 +3635,10 @@
     if (state.isVisiting) return;
     if (state.gameStatus !== "playing") return;
     if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) return;
+    if (isParkingZoneTile(r, c)) {
+      showToast("Area ini khusus Parkiran Mobil & Motor di dalam resort.", true);
+      return;
+    }
     const existing = state.grid[r][c];
     const tool = state.selectedTool;
 
@@ -3816,16 +3912,17 @@
       const g = state.guests[i];
 
       if (g.state === "parking_wait") {
+        const vType = g.vehicleType || "car";
         const cell = g.cabin ? state.grid[g.cabin.r][g.cabin.c] : null;
         if (!cell || cell.type !== "bobocabin" || cell.isBroken) {
           if (cell && cell.reservedBy === g.id) cell.reservedBy = null;
           const wp = getParkingWaitWorldPos(waitQueueIdx++);
-          spawnDepartingCar(wp.x, wp.z, g.carColor || getCarColorForGuest(g.id));
+          spawnDepartingCar(wp.x, wp.z, g.carColor || getCarColorForGuest(g.id), vType);
           state.guests.splice(i, 1);
           continue;
         }
 
-        const freeSlot = findFreeParkingSlot();
+        const freeSlot = findFreeParkingSlot(vType);
         if (freeSlot !== null) {
           const waitPos = getParkingWaitWorldPos(waitQueueIdx++);
           g.parkingSlot = freeSlot;
@@ -3843,15 +3940,16 @@
           if (cell && cell.reservedBy === g.id) cell.reservedBy = null;
           const px = worldToPixel(waitPos.x, waitPos.z);
           addFloatingText(px.x, px.y - 12, "Parkir Penuh!", "#f5b7b1");
-          spawnDepartingCar(waitPos.x, waitPos.z, g.carColor || getCarColorForGuest(g.id));
+          spawnDepartingCar(waitPos.x, waitPos.z, g.carColor || getCarColorForGuest(g.id), vType);
           state.guests.splice(i, 1);
         }
       } else if (g.state === "parking_in") {
+        const vType = g.vehicleType || "car";
         const cell = g.cabin ? state.grid[g.cabin.r][g.cabin.c] : null;
         if (!cell || cell.type !== "bobocabin" || cell.isBroken) {
           if (cell && cell.reservedBy === g.id) cell.reservedBy = null;
-          const sp = getParkingSlotWorldPos(g.parkingSlot || 0);
-          spawnDepartingCar(sp.x, sp.z, g.carColor || getCarColorForGuest(g.id));
+          const sp = getParkingSlotWorldPos(g.parkingSlot || 0, vType);
+          spawnDepartingCar(sp.x, sp.z, g.carColor || getCarColorForGuest(g.id), vType);
           state.guests.splice(i, 1);
           continue;
         }
@@ -3864,25 +3962,26 @@
           g.state = "parked";
         }
       } else if (g.state === "parked") {
+        const vType = g.vehicleType || "car";
         const cell = g.cabin ? state.grid[g.cabin.r][g.cabin.c] : null;
         if (!cell || cell.type !== "bobocabin" || cell.isBroken) {
           if (cell && cell.reservedBy === g.id) cell.reservedBy = null;
-          const sp = getParkingSlotWorldPos(g.parkingSlot || 0);
-          spawnDepartingCar(sp.x, sp.z, g.carColor || getCarColorForGuest(g.id));
+          const sp = getParkingSlotWorldPos(g.parkingSlot || 0, vType);
+          spawnDepartingCar(sp.x, sp.z, g.carColor || getCarColorForGuest(g.id), vType);
           state.guests.splice(i, 1);
           continue;
         }
 
         g.parkTimer = (g.parkTimer ?? ECONOMY.parking.parkSeconds) - scaledDt;
         if (g.parkTimer <= 0) {
-          const sp = getParkingSlotWorldPos(g.parkingSlot || 0);
+          const sp = getParkingSlotWorldPos(g.parkingSlot || 0, vType);
           const slotPx = worldToPixel(sp.x, sp.z);
           g.x = slotPx.x;
           g.y = slotPx.y;
           const cabinPos = tileToPixelCenter(g.cabin.r, g.cabin.c);
           g.targetX = cabinPos.x;
           g.targetY = cabinPos.y;
-          spawnDepartingCar(sp.x, sp.z, g.carColor || getCarColorForGuest(g.id));
+          spawnDepartingCar(sp.x, sp.z, g.carColor || getCarColorForGuest(g.id), vType);
           g.parkingSlot = null;
           g.state = "to_cabin";
         }
@@ -7381,7 +7480,7 @@
         metalness: 0.02,
       })
     );
-    entranceMesh.position.set(0, -0.005, GRID_SIZE / 2 + 8);
+    entranceMesh.position.set(0.45, -0.005, GRID_SIZE / 2 + 8);
     entranceMesh.receiveShadow = true;
     scene.add(entranceMesh);
 
@@ -8480,7 +8579,92 @@
       group.add(tl);
     }
 
-    group.userData = { headlightMat, headlightGlow };
+    group.userData = { headlightMat, headlightGlow, vehicleType: "car" };
+    return group;
+  }
+
+  function createMotorcycleMesh3D(colorHex) {
+    const group = new THREE.Group();
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: colorHex,
+      roughness: 0.42,
+      metalness: 0.18,
+    });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.82 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xdbe3ec, roughness: 0.3, metalness: 0.55 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x26211e, roughness: 0.88 });
+
+    // 2 Roda (depan +Z & belakang -Z) dengan velg perak
+    const tireGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.065, 10);
+    const rimGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.072, 8);
+    for (const wz of [0.22, -0.22]) {
+      const tire = new THREE.Mesh(tireGeo, darkMat);
+      tire.rotation.z = Math.PI / 2;
+      tire.position.set(0, 0.11, wz);
+      tire.castShadow = true;
+      group.add(tire);
+
+      const rim = new THREE.Mesh(rimGeo, chromeMat);
+      rim.rotation.z = Math.PI / 2;
+      rim.position.set(0, 0.11, wz);
+      group.add(rim);
+    }
+
+    // Rangka & bodi skuter/motor ramping
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.46), bodyMat);
+    chassis.position.set(0, 0.21, -0.02);
+    chassis.castShadow = true;
+    group.add(chassis);
+
+    // Dek depan / tameng angin motor (+Z)
+    const frontShield = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.26, 0.09), bodyMat);
+    frontShield.position.set(0, 0.29, 0.17);
+    frontShield.rotation.x = -0.22;
+    frontShield.castShadow = true;
+    group.add(frontShield);
+
+    // Jok motor hitam
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.065, 0.28), seatMat);
+    seat.position.set(0, 0.30, -0.08);
+    group.add(seat);
+
+    // Stang & spion
+    const handleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.32, 6), chromeMat);
+    handleBar.rotation.z = Math.PI / 2;
+    handleBar.position.set(0, 0.43, 0.14);
+    group.add(handleBar);
+
+    // Knalpot samping kecil
+    const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.24, 6), chromeMat);
+    exhaust.rotation.x = Math.PI / 2;
+    exhaust.position.set(0.1, 0.14, -0.18);
+    group.add(exhaust);
+
+    // Lampu depan (+Z) menyala saat malam
+    const headlightMat = new THREE.MeshStandardMaterial({
+      color: 0xfff3c4,
+      emissive: 0xffe484,
+      emissiveIntensity: 0.0,
+      roughness: 0.25,
+    });
+    const hl = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 6), headlightMat);
+    hl.position.set(0, 0.38, 0.22);
+    group.add(hl);
+
+    const headlightGlow = new THREE.PointLight(0xffe89e, 0, 2.0);
+    headlightGlow.position.set(0, 0.36, 0.45);
+    group.add(headlightGlow);
+
+    // Lampu belakang merah (-Z)
+    const tl = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.04, 0.03),
+      new THREE.MeshStandardMaterial({ color: 0xd64545, emissive: 0xb91c1c, emissiveIntensity: 0.3 })
+    );
+    tl.position.set(0, 0.26, -0.26);
+    group.add(tl);
+
+    group.userData = { headlightMat, headlightGlow, vehicleType: "moto" };
     return group;
   }
 
@@ -8488,54 +8672,70 @@
     if (!threeState.carsGroup) return;
     const activeCarIds = new Set();
 
-    const upsertCar = (id, x, z, dirX, dirZ, colorHex, isMoving) => {
+    const upsertVehicle = (id, x, z, dirX, dirZ, colorHex, isMoving, vehicleType = "car") => {
       activeCarIds.add(id);
       let mesh = threeState.carMeshes.get(id);
+      if (mesh && mesh.userData.vehicleType !== vehicleType) {
+        threeState.carsGroup.remove(mesh);
+        threeState.carMeshes.delete(id);
+        mesh = null;
+      }
       if (!mesh) {
-        mesh = createCarMesh3D(colorHex);
+        mesh = vehicleType === "moto" ? createMotorcycleMesh3D(colorHex) : createCarMesh3D(colorHex);
         threeState.carsGroup.add(mesh);
         threeState.carMeshes.set(id, mesh);
       }
 
-      mesh.position.set(x, 0.025, z);
+      const groundY = Math.max(0.02, getTerrainElevation(x, z));
+      mesh.position.set(x, groundY + 0.045, z);
       if (Math.hypot(dirX, dirZ) > 0.001) {
         mesh.rotation.y = Math.atan2(dirX, dirZ);
       }
 
       const lightsOn = isMoving && nightFactor > 0.22;
       mesh.userData.headlightMat.emissiveIntensity = lightsOn ? 1.5 : 0.05;
-      mesh.userData.headlightGlow.intensity = lightsOn ? 0.85 : 0;
+      mesh.userData.headlightGlow.intensity = lightsOn ? 0.8 : 0;
     };
 
-    // 1. Mobil tamu yang sedang menunggu / meluncur masuk / terparkir
+    // 1. Mobil & motor tamu yang sedang menunggu / meluncur masuk / terparkir di dalam resort
     let waitQueueIdx = 0;
     for (const g of state.guests) {
       const colorHex = g.carColor || getCarColorForGuest(g.id);
+      const vType = g.vehicleType || "car";
       if (g.state === "parking_wait") {
         const wp = getParkingWaitWorldPos(waitQueueIdx++);
-        upsertCar(`guest_${g.id}`, wp.x, wp.z, 0, -1, colorHex, false);
+        upsertVehicle(`guest_${g.id}`, wp.x, wp.z, 0, -1, colorHex, false, vType);
       } else if (g.state === "parking_in") {
-        const target = getParkingSlotWorldPos(g.parkingSlot || 0);
-        const fromX = typeof g.carFromX === "number" ? g.carFromX : 0;
+        const target = getParkingSlotWorldPos(g.parkingSlot || 0, vType);
+        const fromX = typeof g.carFromX === "number" ? g.carFromX : getParkingEntryWorldPos().x;
         const fromZ = typeof g.carFromZ === "number" ? g.carFromZ : getParkingEntryWorldPos().z;
         const t = Math.max(0, Math.min(1, g.parkingProgress || 0));
         const ease = 1 - (1 - t) * (1 - t); // ease-out halus
         const cx = fromX + (target.x - fromX) * ease;
         const cz = fromZ + (target.z - fromZ) * ease;
-        upsertCar(`guest_${g.id}`, cx, cz, target.x - fromX, target.z - fromZ, colorHex, true);
+        upsertVehicle(`guest_${g.id}`, cx, cz, target.x - fromX, target.z - fromZ, colorHex, true, vType);
       } else if (g.state === "parked") {
-        const slot = getParkingSlotWorldPos(g.parkingSlot || 0);
-        upsertCar(`guest_${g.id}`, slot.x, slot.z, 0, -1, colorHex, false);
+        const slot = getParkingSlotWorldPos(g.parkingSlot || 0, vType);
+        upsertVehicle(`guest_${g.id}`, slot.x, slot.z, 0, -1, colorHex, false, vType);
       }
     }
 
-    // 2. Mobil yang sedang bergerak keluar menuju gerbang lalu menghilang
+    // 2. Mobil & motor yang sedang bergerak keluar menuju gerbang lalu menghilang
     for (const car of state.departingCars) {
       const t = Math.max(0, Math.min(1, car.progress || 0));
       const ease = t * t; // ease-in halus saat melaju keluar
       const cx = car.fromX + (car.toX - car.fromX) * ease;
       const cz = car.fromZ + (car.toZ - car.fromZ) * ease;
-      upsertCar(car.id, cx, cz, car.toX - car.fromX, car.toZ - car.fromZ, car.color, true);
+      upsertVehicle(
+        car.id,
+        cx,
+        cz,
+        car.toX - car.fromX,
+        car.toZ - car.fromZ,
+        car.color,
+        true,
+        car.vehicleType || "car"
+      );
     }
 
     for (const [id, mesh] of threeState.carMeshes.entries()) {
