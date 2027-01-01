@@ -572,7 +572,7 @@ body {
 
 .staff-panel {
   width: 266px;
-  max-height: calc(100vh - 196px);
+  max-height: calc(100dvh - 262px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(140, 233, 154, 0.3) transparent;
@@ -670,15 +670,17 @@ body {
   border-radius: 999px;
 }
 
-/* Kontrol Zoom Peta 3D */
+/* Kontrol Zoom Peta 3D (pil horizontal di kanan bawah, bebas bentrok dengan HUD kiri) */
 .zoom-controls {
   position: fixed;
-  left: calc(16px + env(safe-area-inset-left, 0px));
-  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  left: auto;
+  bottom: calc(90px + env(safe-area-inset-bottom, 0px));
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: center;
   gap: 4px;
-  padding: 5px;
+  padding: 4px;
   background: var(--forest-panel);
   border: 1px solid var(--border-subtle);
   border-radius: 14px;
@@ -691,9 +693,9 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 36px;
-  min-height: 36px;
-  padding: 0 6px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 7px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.06);
   color: var(--mist-white);
@@ -720,7 +722,8 @@ body {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--muted-sage);
-  min-height: 26px;
+  min-width: 42px;
+  min-height: 34px;
 }
 
 .hire-list {
@@ -1724,21 +1727,24 @@ body {
   }
 
   .zoom-controls {
-    left: calc(10px + env(safe-area-inset-left, 0px));
-    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    left: auto;
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    flex-direction: row;
     background: var(--forest-panel-mobile);
     padding: 4px;
     border-radius: 13px;
   }
 
   .zoom-btn {
-    min-width: 44px;
-    min-height: 44px;
-    font-size: 1.1rem;
+    min-width: 40px;
+    min-height: 40px;
+    font-size: 1.05rem;
   }
 
   .zoom-level-btn {
-    min-height: 30px;
+    min-width: 40px;
+    min-height: 40px;
     font-size: 0.66rem;
   }
 }
@@ -1882,7 +1888,8 @@ body {
 
   .zoom-controls {
     flex-direction: row;
-    left: calc(10px + env(safe-area-inset-left, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    left: auto;
     bottom: calc(74px + env(safe-area-inset-bottom, 0px));
     padding: 4px;
   }
